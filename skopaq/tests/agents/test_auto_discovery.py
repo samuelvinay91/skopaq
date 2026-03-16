@@ -1,0 +1,345 @@
+"""Tests for AutoDiscoveryAgent — crawl, analyse, and generate test suggestions."""
+
+from __future__ import annotations
+
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from src.agents.auto_discovery import AutoDiscoveryAgent, _robust_json_parse
+from src.storage.models import DiscoveredPage, DiscoveryResult
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+
+
+def _vision_response() -> str:
+    """Fake Claude Vision JSON for a login page."""
+    return json.dumps({
+        "description": "Login page for the application",
+        "page_type": "login",
+        "key_actions": ["Enter credentials", "Click login"],
+        "possible_flows": ["User login flow"],
+        "element_purposes": {"Login": "Submit credentials"},
+        "test_priority": "critical",
+    })
+
+
+def _flows_response() -> str:
+    """Fake AI response for flow analysis."""
+    return json.dumps({
+        "flows": [
+            {
+                "name": "User Login",
+                "description": "Log in with email and password",
+                "category": "authentication",
+                "priority": "critical",
+                "start_url": "/login",
+                "steps": [
+                    {"page": "/login", "action": "fill credentials"},
+                    {"page": "/login", "action": "click submit"},
+                    {"page": "/dashboard", "action": "verify login"},
+                ],
+            }
+        ]
+    })
+
+
+def _tests_response() -> str:
+    """Fake AI response for test suggestions."""
+    return json.dumps({
+        "tests": [
+            {
+                "name": "Login happy path",
+                "description": "User logs in successfully",
+                "priority": "critical",
+                "steps": [
+                    {"action": "goto", "target": "/login"},
+                    {"action": "fill", "target": "#email", "value": "a@b.com"},
+                    {"action": "click", "target": "text=Login"},
+                ],
+                "assertions": [
+                    {"type": "url_matches", "expected": "/dashboard"},
+                ],
+            }
+        ]
+    })
+
+
+def _make_mock_page(
+    *,
+    title: str = "Test Page",
+    elements: list[dict] | None = None,
+    links: list[str] | None = None,
+) -> AsyncMock:
+    """Build an AsyncMock that behaves like a Playwright page."""
+    page = AsyncMock()
+    page.goto = AsyncMock()
+    page.wait_for_timeout = AsyncMock()
+    page.title = AsyncMock(return_value=title)
+    page.screenshot = AsyncMock(return_value=b"fake-png-bytes")
+
+    if elements is None:
+        elements = [
+            {"type": "button", "text": "Login", "selector": "#login-btn", "tag": "button"},
+            {"type": "link", "text": "Sign up", "href": "/signup", "selector": None},
+        ]
+    if links is None:
+        links = ["/about", "/signup"]
+
+    # page.evaluate is called twice per page: once for elements, once for links
+    page.evaluate = AsyncMock(side_effect=[elements, links])
+
+    return page
+
+
+@pytest.fixture()
+def mock_page():
+    return _make_mock_page()
+
+
+# ---------------------------------------------------------------------------
+# robust_json_parse tests
+# ---------------------------------------------------------------------------
+
+
+class TestRobustJsonParse:
+    def test_parses_clean_json(self):
+        assert _robust_json_parse('{"a": 1}') == {"a": 1}
+
+    def test_strips_markdown_fence(self):
+        raw = '```json\n{"x": 2}\n```'
+        assert _robust_json_parse(raw) == {"x": 2}
+
+    def test_handles_trailing_comma(self):
+        raw = '{"items": [1, 2, 3,]}'
+        assert _robust_json_parse(raw) == {"items": [1, 2, 3]}
+
+    def test_returns_empty_dict_on_garbage(self):
+        assert _robust_json_parse("not json at all") == {}
+
+
+# ---------------------------------------------------------------------------
+# AutoDiscoveryAgent tests
+# ---------------------------------------------------------------------------
+
+
+class TestAutoDiscoveryAgent:
+
+    @patch("src.core.config.get_settings")
+    def test_system_prompt(self, mock_settings):
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+
+        agent = AutoDiscoveryAgent()
+        prompt = agent._get_system_prompt()
+        assert "web-application analyst" in prompt
+
+    @patch("src.core.config.get_settings")
+    async def test_discover_returns_result(self, mock_settings):
+        """Full discover() call with mocked Playwright and AI returns DiscoveryResult."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+
+        agent = AutoDiscoveryAgent()
+
+        # Sequence: page analysis (vision), flow analysis, test suggestion
+        agent.ai.complete = AsyncMock(
+            side_effect=[_vision_response(), _flows_response(), _tests_response()]
+        )
+
+        # Mock Playwright context manager chain
+        mock_page = _make_mock_page(title="My App")
+        mock_context = AsyncMock()
+        mock_context.new_page = AsyncMock(return_value=mock_page)
+
+        mock_browser = AsyncMock()
+        mock_browser.new_context = AsyncMock(return_value=mock_context)
+        mock_browser.close = AsyncMock()
+
+        mock_pw = AsyncMock()
+        mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)
+
+        mock_async_pw = AsyncMock()
+        mock_async_pw.__aenter__ = AsyncMock(return_value=mock_pw)
+        mock_async_pw.__aexit__ = AsyncMock(return_value=False)
+
+        with patch(
+            "src.agents.auto_discovery.async_playwright",
+            return_value=mock_async_pw,
+        ):
+            result = await agent.discover("http://localhost:3000", max_pages=5)
+
+        assert isinstance(result, DiscoveryResult)
+        assert result.app_url == "http://localhost:3000"
+        assert result.total_pages_crawled == 1
+        assert len(result.pages) == 1
+        assert result.pages[0].title == "My App"
+        assert len(result.flows) == 1
+        assert result.flows[0]["name"] == "User Login"
+        assert len(result.test_suggestions) == 1
+        assert result.test_suggestions[0]["name"] == "Login happy path"
+
+    @patch("src.core.config.get_settings")
+    async def test_discover_extracts_links(self, mock_settings):
+        """Verify that links returned by JS evaluation end up in DiscoveredPage.links."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+
+        agent = AutoDiscoveryAgent()
+
+        expected_links = ["/pricing", "/docs", "/contact"]
+        mock_page = _make_mock_page(links=expected_links)
+
+        # Vision response, flow analysis (no flows), test suggestions (none)
+        agent.ai.complete = AsyncMock(
+            side_effect=[
+                _vision_response(),
+                json.dumps({"flows": []}),
+                json.dumps({"tests": []}),
+            ]
+        )
+
+        mock_context = AsyncMock()
+        mock_context.new_page = AsyncMock(return_value=mock_page)
+
+        mock_browser = AsyncMock()
+        mock_browser.new_context = AsyncMock(return_value=mock_context)
+        mock_browser.close = AsyncMock()
+
+        mock_pw = AsyncMock()
+        mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)
+
+        mock_async_pw = AsyncMock()
+        mock_async_pw.__aenter__ = AsyncMock(return_value=mock_pw)
+        mock_async_pw.__aexit__ = AsyncMock(return_value=False)
+
+        with patch(
+            "src.agents.auto_discovery.async_playwright",
+            return_value=mock_async_pw,
+        ):
+            # max_depth=0 prevents following links, so only the start page is crawled
+            result = await agent.discover(
+                "http://localhost:3000", max_pages=5, max_depth=0
+            )
+
+        assert result.pages[0].links == expected_links
+
+    @patch("src.core.config.get_settings")
+    async def test_discover_respects_max_pages(self, mock_settings):
+        """Crawl should stop once max_pages is reached."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+
+        agent = AutoDiscoveryAgent()
+
+        # Each crawled page triggers: elements eval, links eval, vision call
+        # We set up pages that link to each other: / -> /a, /b, /c, /d
+        # With max_pages=2 only two pages should be crawled.
+        def make_evaluate_side_effects(links: list[str]):
+            elements = [
+                {"type": "link", "text": "Link", "href": lnk, "selector": None}
+                for lnk in links
+            ]
+            return [elements, links]
+
+        # The page's evaluate will be called multiple times across crawls.
+        # Page 1 (/) returns links to /a, /b, /c, /d
+        # Page 2 (/a) returns links to /x, /y — but we should stop before page 3
+        page1_effects = make_evaluate_side_effects(["/a", "/b", "/c", "/d"])
+        page2_effects = make_evaluate_side_effects(["/x", "/y"])
+
+        mock_page = AsyncMock()
+        mock_page.goto = AsyncMock()
+        mock_page.wait_for_timeout = AsyncMock()
+        mock_page.title = AsyncMock(return_value="Page")
+        mock_page.screenshot = AsyncMock(return_value=b"png")
+        mock_page.evaluate = AsyncMock(side_effect=page1_effects + page2_effects)
+
+        # Vision calls for each crawled page + flow analysis + test suggestions
+        agent.ai.complete = AsyncMock(
+            side_effect=[
+                _vision_response(),  # page 1 vision
+                _vision_response(),  # page 2 vision
+                json.dumps({"flows": []}),
+                json.dumps({"tests": []}),
+            ]
+        )
+
+        mock_context = AsyncMock()
+        mock_context.new_page = AsyncMock(return_value=mock_page)
+
+        mock_browser = AsyncMock()
+        mock_browser.new_context = AsyncMock(return_value=mock_context)
+        mock_browser.close = AsyncMock()
+
+        mock_pw = AsyncMock()
+        mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)
+
+        mock_async_pw = AsyncMock()
+        mock_async_pw.__aenter__ = AsyncMock(return_value=mock_pw)
+        mock_async_pw.__aexit__ = AsyncMock(return_value=False)
+
+        with patch(
+            "src.agents.auto_discovery.async_playwright",
+            return_value=mock_async_pw,
+        ):
+            result = await agent.discover(
+                "http://localhost:3000", max_pages=2, max_depth=3
+            )
+
+        assert result.total_pages_crawled == 2
+        assert len(result.pages) == 2
+
+    @patch("src.core.config.get_settings")
+    async def test_execute_populates_state(self, mock_settings):
+        """execute() stores the DiscoveryResult dict into state['discovery']."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+
+        agent = AutoDiscoveryAgent()
+
+        agent.ai.complete = AsyncMock(
+            side_effect=[_vision_response(), _flows_response(), _tests_response()]
+        )
+
+        mock_page = _make_mock_page()
+        mock_context = AsyncMock()
+        mock_context.new_page = AsyncMock(return_value=mock_page)
+
+        mock_browser = AsyncMock()
+        mock_browser.new_context = AsyncMock(return_value=mock_context)
+        mock_browser.close = AsyncMock()
+
+        mock_pw = AsyncMock()
+        mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)
+
+        mock_async_pw = AsyncMock()
+        mock_async_pw.__aenter__ = AsyncMock(return_value=mock_pw)
+        mock_async_pw.__aexit__ = AsyncMock(return_value=False)
+
+        with patch(
+            "src.agents.auto_discovery.async_playwright",
+            return_value=mock_async_pw,
+        ):
+            state = {"app_url": "http://localhost:3000", "max_pages": 5}
+            updated = await agent.execute(state)
+
+        assert "discovery" in updated
+        assert updated["discovery"]["app_url"] == "http://localhost:3000"
+        assert isinstance(updated["discovery"]["pages"], list)
+
+    @patch("src.core.config.get_settings")
+    async def test_execute_requires_app_url(self, mock_settings):
+        """execute() sets an error when app_url is missing."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+
+        agent = AutoDiscoveryAgent()
+        state = await agent.execute({})
+
+        assert "error" in state
+        assert "app_url" in state["error"]
