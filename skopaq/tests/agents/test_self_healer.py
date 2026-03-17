@@ -81,6 +81,9 @@ class TestSelfHealerAgent:
         """AI returns a selector fix — verify healed spec has updated target."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         agent.ai.complete = AsyncMock(return_value=_diagnosis_json())
@@ -104,6 +107,9 @@ class TestSelfHealerAgent:
         """PatternStore has a match — AI should NOT be called."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         store = PatternStore()
         fix_payload = json.dumps({
@@ -133,6 +139,9 @@ class TestSelfHealerAgent:
         """AI says confidence is too low / fix_type=none — returns None."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         agent.ai.complete = AsyncMock(return_value=_diagnosis_json(
@@ -155,6 +164,9 @@ class TestSelfHealerAgent:
         """After a successful AI-driven heal, the fix is stored for future reuse."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         store = PatternStore()
         agent = SelfHealerAgent(pattern_store=store)
@@ -175,6 +187,9 @@ class TestSelfHealerAgent:
         """Timing issue fix inserts a wait step."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         agent.ai.complete = AsyncMock(return_value=_diagnosis_json(
@@ -202,6 +217,9 @@ class TestSelfHealerAgent:
         """If confidence is below threshold, heal returns None."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent(auto_heal_threshold=0.9)
         agent.ai.complete = AsyncMock(return_value=_diagnosis_json(
@@ -219,6 +237,9 @@ class TestSelfHealerAgent:
         """execute() reads spec/result from state and writes healed_spec."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         agent.ai.complete = AsyncMock(return_value=_diagnosis_json())
@@ -241,6 +262,9 @@ class TestSelfHealerAgent:
         """execute() sets error when spec or result missing from state."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         state = await agent.execute({})
@@ -253,6 +277,9 @@ class TestSelfHealerAgent:
         """If AI call throws, heal returns None without crashing."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         agent.ai.complete = AsyncMock(side_effect=Exception("API timeout"))
@@ -268,6 +295,9 @@ class TestSelfHealerAgent:
         """System prompt mentions diagnosis and JSON output."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
         prompt = agent._get_system_prompt()

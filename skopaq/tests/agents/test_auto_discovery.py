@@ -133,6 +133,9 @@ class TestAutoDiscoveryAgent:
     def test_system_prompt(self, mock_settings):
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = AutoDiscoveryAgent()
         prompt = agent._get_system_prompt()
@@ -143,6 +146,9 @@ class TestAutoDiscoveryAgent:
         """Full discover() call with mocked Playwright and AI returns DiscoveryResult."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = AutoDiscoveryAgent()
 
@@ -188,6 +194,9 @@ class TestAutoDiscoveryAgent:
         """Verify that links returned by JS evaluation end up in DiscoveredPage.links."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = AutoDiscoveryAgent()
 
@@ -233,6 +242,9 @@ class TestAutoDiscoveryAgent:
         """Crawl should stop once max_pages is reached."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = AutoDiscoveryAgent()
 
@@ -299,6 +311,9 @@ class TestAutoDiscoveryAgent:
         """execute() stores the DiscoveryResult dict into state['discovery']."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = AutoDiscoveryAgent()
 
@@ -337,6 +352,9 @@ class TestAutoDiscoveryAgent:
         """execute() sets an error when app_url is missing."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = AutoDiscoveryAgent()
         state = await agent.execute({})

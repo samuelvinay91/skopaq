@@ -88,6 +88,9 @@ class TestTestPlannerAgent:
     def test_system_prompt(self, mock_settings):
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         prompt = agent._get_system_prompt()
@@ -99,6 +102,9 @@ class TestTestPlannerAgent:
         """plan() calls AI and returns a list of TestSpec objects."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         agent.ai.complete = AsyncMock(return_value=_ai_specs_response())
@@ -126,6 +132,9 @@ class TestTestPlannerAgent:
         """An empty discovery (no pages/flows) still returns specs (or empty list)."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         # AI returns empty array
@@ -141,6 +150,9 @@ class TestTestPlannerAgent:
         """AI might return {tests: [...]} instead of a bare array."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         wrapped = json.dumps({
@@ -166,6 +178,9 @@ class TestTestPlannerAgent:
         """AI response wrapped in ```json ... ``` is handled gracefully."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         fenced = '```json\n' + _ai_specs_response() + '\n```'
@@ -179,6 +194,9 @@ class TestTestPlannerAgent:
         """Unparseable AI output returns an empty list instead of crashing."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         agent.ai.complete = AsyncMock(return_value="This is not JSON at all.")
@@ -191,6 +209,9 @@ class TestTestPlannerAgent:
         """execute() pulls discovery from state and writes test_specs."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         agent.ai.complete = AsyncMock(return_value=_ai_specs_response())
@@ -209,6 +230,9 @@ class TestTestPlannerAgent:
         """execute() sets error when discovery data is missing from state."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         state = await agent.execute({})
@@ -221,6 +245,9 @@ class TestTestPlannerAgent:
         """Verify that to_dict() output from generated specs has all expected keys."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         agent = TestPlannerAgent()
         agent.ai.complete = AsyncMock(return_value=_ai_specs_response())

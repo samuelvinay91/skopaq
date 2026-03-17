@@ -65,6 +65,9 @@ class TestNLPTestCreator:
     def test_system_prompt(self, mock_settings):
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         prompt = creator._get_system_prompt()
@@ -76,6 +79,9 @@ class TestNLPTestCreator:
         """create() turns a plain-English description into a TestSpec."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(return_value=_single_spec_response())
@@ -97,6 +103,9 @@ class TestNLPTestCreator:
         """create() passes context and app_url into the prompt."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(return_value=_single_spec_response())
@@ -121,6 +130,9 @@ class TestNLPTestCreator:
         """create_multiple() generates one spec per description."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(
@@ -142,6 +154,9 @@ class TestNLPTestCreator:
         """JSON wrapped in markdown code fences is parsed correctly."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         fenced = "```json\n" + _single_spec_response() + "\n```"
@@ -155,6 +170,9 @@ class TestNLPTestCreator:
         """Unparseable AI output returns a minimal spec instead of crashing."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(return_value="I cannot generate JSON right now.")
@@ -171,6 +189,9 @@ class TestNLPTestCreator:
         """execute() reads state['description'] and writes state['test_specs']."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(return_value=_single_spec_response())
@@ -188,6 +209,9 @@ class TestNLPTestCreator:
         """execute() reads state['descriptions'] (plural) for batch mode."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(
@@ -204,6 +228,9 @@ class TestNLPTestCreator:
         """execute() sets error when no descriptions are provided."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         state = await creator.execute({})
@@ -216,6 +243,9 @@ class TestNLPTestCreator:
         """Verify to_dict() produces all expected keys."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
 
         creator = NLPTestCreator()
         creator.ai.complete = AsyncMock(return_value=_single_spec_response())

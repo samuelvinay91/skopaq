@@ -89,6 +89,9 @@ class TestToolsCall:
         with patch("src.core.config.get_settings") as mock_settings:
             mock_settings.return_value.anthropic_api_key = "sk-ant-test"
             mock_settings.return_value.model = "claude-sonnet-4-5"
+            mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+            mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+            mock_settings.return_value.budget_limit = 5.0
 
             r = client.post("/mcp", json={
                 "method": "tools/call",
@@ -108,6 +111,9 @@ class TestToolsCall:
         with patch("src.core.config.get_settings") as mock_settings:
             mock_settings.return_value.anthropic_api_key = "sk-ant-test"
             mock_settings.return_value.model = "claude-sonnet-4-5"
+            mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+            mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+            mock_settings.return_value.budget_limit = 5.0
 
             r = client.post("/mcp", json={
                 "method": "tools/call",
@@ -121,6 +127,9 @@ class TestToolsCall:
         with patch("src.core.config.get_settings") as mock_settings:
             mock_settings.return_value.anthropic_api_key = "sk-ant-test"
             mock_settings.return_value.model = "claude-sonnet-4-5"
+            mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+            mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+            mock_settings.return_value.budget_limit = 5.0
 
             specs = [{
                 "id": "t1",
