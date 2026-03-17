@@ -62,20 +62,25 @@ class TestPlannerAgent(BaseAgent):
         Returns:
             A priority-sorted list of :class:`TestSpec` objects.
         """
-        self.logger.info(
-            "planning_tests",
-            pages=len(discovery.get("pages", [])),
-            flows=len(discovery.get("flows", [])),
-        )
+        n_flows = len(discovery.get("flows", []))
+        n_pages = len(discovery.get("pages", []))
+        self.logger.info("planning_tests", pages=n_pages, flows=n_flows)
 
-        prompt = self._build_prompt(discovery, max_tests_per_surface)
+        # For large apps, limit tests per surface to keep within token budget
+        effective_max = min(max_tests_per_surface, 2) if n_flows > 5 else max_tests_per_surface
+
+        prompt = self._build_prompt(discovery, effective_max)
 
         raw = await self._call_ai(
             messages=[{"role": "user", "content": prompt}],
-            max_tokens=8192,
+            max_tokens=16384,
         )
 
         specs = self._parse_response(raw)
+
+        # If JSON was truncated, fall back to test_suggestions from discovery
+        if not specs:
+            specs = self._specs_from_suggestions(discovery)
 
         # Sort by priority: critical → high → medium → low
         priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -85,6 +90,14 @@ class TestPlannerAgent(BaseAgent):
 
         self.logger.info("planning_complete", spec_count=len(specs))
         return specs
+
+    def _specs_from_suggestions(self, discovery: dict) -> list[TestSpec]:
+        """Fallback: convert raw test_suggestions into TestSpec objects."""
+        suggestions = discovery.get("test_suggestions", [])
+        if not suggestions:
+            return []
+        self.logger.info("planning_fallback_from_suggestions", count=len(suggestions))
+        return [self._dict_to_spec(s) for s in suggestions]
 
     async def execute(self, state: dict) -> dict:
         """Pipeline-compatible entry point.

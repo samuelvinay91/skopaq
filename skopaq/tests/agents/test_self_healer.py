@@ -86,7 +86,23 @@ class TestSelfHealerAgent:
         mock_settings.return_value.budget_limit = 5.0
 
         agent = SelfHealerAgent()
-        agent.ai.complete = AsyncMock(return_value=_diagnosis_json())
+
+        call_count = 0
+
+        async def mock_complete(**kwargs):
+            nonlocal call_count
+            call_count += 1
+            # First call: initial diagnosis
+            # Second call: reflexion critique (returns high quality so no refinement)
+            if call_count == 1:
+                return _diagnosis_json()
+            return json.dumps({
+                "quality_score": 0.95,
+                "issues": [],
+                "strengths": ["correct diagnosis"],
+            })
+
+        agent.ai.complete = mock_complete
 
         spec = _make_spec()
         result = _make_result(spec, "Element #login-btn not found")
@@ -99,8 +115,8 @@ class TestSelfHealerAgent:
         assert "#sign-in-btn" in targets
         assert "#login-btn" not in targets
 
-        # AI was called exactly once
-        agent.ai.complete.assert_awaited_once()
+        # AI called at least twice: initial diagnosis + reflexion critique
+        assert call_count >= 2
 
     @patch("src.core.config.get_settings")
     async def test_healer_uses_cached_pattern(self, mock_settings):

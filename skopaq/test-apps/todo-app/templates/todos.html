@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}My Todos{% endblock %}
+{% block content %}
+<h1 data-testid="todos-heading">My Todos</h1>
+
+<!-- Add todo form -->
+<div class="card" data-testid="add-todo-form">
+  <form method="POST" action="/todos/add" style="display:flex; gap:0.5rem;">
+    <input
+      type="text"
+      name="text"
+      id="new-todo"
+      data-testid="new-todo-input"
+      placeholder="What needs to be done?"
+      autocomplete="off"
+      required
+    >
+    <button type="submit" id="add-btn" data-testid="add-btn" class="btn btn-primary" style="white-space:nowrap;">
+      Add
+    </button>
+  </form>
+</div>
+
+<!-- Todo count -->
+<p data-testid="todo-count" style="margin-bottom:0.75rem; color:#6b7280; font-size:0.9rem;">
+  {{ todos | length }} item{{ "s" if todos | length != 1 else "" }}
+  &mdash;
+  {{ todos | selectattr("done") | list | length }} completed
+</p>
+
+<!-- Todo list -->
+<ul id="todo-list" data-testid="todo-list" style="list-style:none;">
+  {% for todo in todos %}
+  <li class="card" data-testid="todo-item" data-todo-id="{{ todo.id }}" style="display:flex; align-items:center; gap:0.75rem; padding:0.75rem 1rem;">
+    <!-- Toggle checkbox -->
+    <form method="POST" action="/todos/{{ todo.id }}/toggle" style="display:inline;">
+      <input
+        type="checkbox"
+        class="todo-check"
+        data-testid="todo-check"
+        {{ "checked" if todo.done else "" }}
+        onchange="this.form.submit()"
+        aria-label="Toggle {{ todo.text }}"
+      >
+    </form>
+
+    <!-- Todo text -->
+    <span
+      class="todo-text"
+      data-testid="todo-text"
+      style="{{ 'text-decoration:line-through; color:#9ca3af;' if todo.done else '' }} flex:1;"
+    >
+      {{ todo.text }}
+    </span>
+
+    <!-- Delete button -->
+    <form method="POST" action="/todos/{{ todo.id }}/delete" style="display:inline;">
+      <button
+        type="submit"
+        class="delete-btn btn btn-danger btn-sm"
+        data-testid="delete-btn"
+        aria-label="Delete {{ todo.text }}"
+      >
+        Delete
+      </button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+
+{% if not todos %}
+<div class="card" data-testid="empty-state" style="text-align:center; color:#9ca3af;">
+  <p>No todos yet. Add one above!</p>
+</div>
+{% endif %}
+{% endblock %}

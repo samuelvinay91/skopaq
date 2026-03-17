@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}About - Todo App{% endblock %}
+{% block content %}
+<div class="card" data-testid="about-card">
+  <h1 data-testid="about-title">About</h1>
+  <p data-testid="about-description">
+    This is a simple todo list application built with Flask.
+    It serves as a test target for Skopaq's E2E testing agent.
+  </p>
+  <h2 style="margin-top:1rem;" data-testid="features-heading">Features</h2>
+  <ul data-testid="features-list" style="margin-left:1.5rem; margin-top:0.5rem;">
+    <li>Add new todos</li>
+    <li>Mark todos as complete</li>
+    <li>Delete todos</li>
+    <li>JSON API for programmatic access</li>
+  </ul>
+  <h2 style="margin-top:1rem;" data-testid="api-heading">API Endpoints</h2>
+  <ul data-testid="api-list" style="margin-left:1.5rem; margin-top:0.5rem;">
+    <li><code>GET /api/todos</code> &mdash; List all todos</li>
+    <li><code>POST /api/todos</code> &mdash; Add a todo (JSON body: <code>{"text": "..."}</code>)</li>
+    <li><code>DELETE /api/todos/:id</code> &mdash; Delete a todo</li>
+    <li><code>PATCH /api/todos/:id/toggle</code> &mdash; Toggle done state</li>
+    <li><code>GET /health</code> &mdash; Health check</li>
+  </ul>
+</div>
+{% endblock %}

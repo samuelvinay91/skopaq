@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY pyproject.toml .
-RUN pip install --no-cache-dir -e . && playwright install --with-deps chromium
+RUN pip install --no-cache-dir -e ".[crawlee]" && playwright install --with-deps chromium
 
 COPY . .
 

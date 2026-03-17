@@ -152,10 +152,24 @@ class TestAutoDiscoveryAgent:
 
         agent = AutoDiscoveryAgent()
 
-        # Sequence: page analysis (vision), flow analysis, test suggestion
-        agent.ai.complete = AsyncMock(
-            side_effect=[_vision_response(), _flows_response(), _tests_response()]
-        )
+        # _generate_test_suggestions uses _plan_and_execute (multi-step),
+        # falling back to _generate_test_suggestions_simple (single-shot).
+        # The mock routes based on message content keywords.
+        async def mock_complete(**kwargs):
+            messages = kwargs.get("messages", [])
+            content = messages[-1].get("content", "") if messages else ""
+
+            # Vision analysis (has images kwarg)
+            if kwargs.get("images"):
+                return _vision_response()
+            # Flow analysis
+            if "user flows" in content.lower():
+                return _flows_response()
+            # Default: return test suggestions (works for planning
+            # steps, synthesis, and single-shot fallback)
+            return _tests_response()
+
+        agent.ai.complete = mock_complete
 
         # Mock Playwright context manager chain
         mock_page = _make_mock_page(title="My App")
@@ -203,14 +217,20 @@ class TestAutoDiscoveryAgent:
         expected_links = ["/pricing", "/docs", "/contact"]
         mock_page = _make_mock_page(links=expected_links)
 
-        # Vision response, flow analysis (no flows), test suggestions (none)
-        agent.ai.complete = AsyncMock(
-            side_effect=[
-                _vision_response(),
-                json.dumps({"flows": []}),
-                json.dumps({"tests": []}),
-            ]
-        )
+        # Route AI calls based on content
+        async def mock_complete(**kwargs):
+            messages = kwargs.get("messages", [])
+            content = messages[-1].get("content", "") if messages else ""
+            system = kwargs.get("system", "")
+            if kwargs.get("images"):
+                return _vision_response()
+            if "user flows" in content.lower():
+                return json.dumps({"flows": []})
+            if "decompose" in content.lower() or "task planner" in system.lower():
+                return json.dumps({"steps": []})
+            return json.dumps({"tests": []})
+
+        agent.ai.complete = mock_complete
 
         mock_context = AsyncMock()
         mock_context.new_page = AsyncMock(return_value=mock_page)
@@ -271,15 +291,20 @@ class TestAutoDiscoveryAgent:
         mock_page.screenshot = AsyncMock(return_value=b"png")
         mock_page.evaluate = AsyncMock(side_effect=page1_effects + page2_effects)
 
-        # Vision calls for each crawled page + flow analysis + test suggestions
-        agent.ai.complete = AsyncMock(
-            side_effect=[
-                _vision_response(),  # page 1 vision
-                _vision_response(),  # page 2 vision
-                json.dumps({"flows": []}),
-                json.dumps({"tests": []}),
-            ]
-        )
+        # Route AI calls based on content
+        async def mock_complete(**kwargs):
+            messages = kwargs.get("messages", [])
+            content = messages[-1].get("content", "") if messages else ""
+            system = kwargs.get("system", "")
+            if kwargs.get("images"):
+                return _vision_response()
+            if "user flows" in content.lower():
+                return json.dumps({"flows": []})
+            if "decompose" in content.lower() or "task planner" in system.lower():
+                return json.dumps({"steps": []})
+            return json.dumps({"tests": []})
+
+        agent.ai.complete = mock_complete
 
         mock_context = AsyncMock()
         mock_context.new_page = AsyncMock(return_value=mock_page)
@@ -317,9 +342,21 @@ class TestAutoDiscoveryAgent:
 
         agent = AutoDiscoveryAgent()
 
-        agent.ai.complete = AsyncMock(
-            side_effect=[_vision_response(), _flows_response(), _tests_response()]
-        )
+        async def mock_complete(**kwargs):
+            messages = kwargs.get("messages", [])
+            content = messages[-1].get("content", "") if messages else ""
+            system = kwargs.get("system", "")
+            if kwargs.get("images"):
+                return _vision_response()
+            if "user flows" in content.lower():
+                return _flows_response()
+            if "decompose" in content.lower() or "task planner" in system.lower():
+                return json.dumps({"steps": [{"step": 1, "description": "Generate tests"}]})
+            if "synthesize" in content.lower():
+                return _tests_response()
+            return _tests_response()
+
+        agent.ai.complete = mock_complete
 
         mock_page = _make_mock_page()
         mock_context = AsyncMock()

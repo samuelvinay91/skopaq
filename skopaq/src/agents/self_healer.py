@@ -191,6 +191,18 @@ class SelfHealerAgent(BaseAgent):
         if healed is not None:
             fix_desc = json.dumps({"fix_type": fix_type.value, "old": old_value, "new": new_value})
             self.pattern_store.add_pattern(failure_type.value, error_msg, fix_desc)
+
+            # ---- 5. Notify other agents about the heal ----
+            await self._broadcast(
+                topic="test_healed",
+                payload={
+                    "test_id": spec.id,
+                    "test_name": spec.name,
+                    "failure_type": failure_type.value,
+                    "fix_type": fix_type.value,
+                    "confidence": confidence,
+                },
+            )
             self.logger.info("heal_success", test_id=spec.id)
 
         return healed
@@ -200,7 +212,11 @@ class SelfHealerAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     async def _diagnose(self, spec: TestSpec, result: TestResult) -> dict | None:
-        """Ask Claude to diagnose the failure and suggest a fix."""
+        """Ask Claude to diagnose the failure, using reflexion for quality.
+
+        Uses ``_call_ai_with_reflexion()`` to self-critique the diagnosis
+        and refine it if the initial quality is below 0.8.
+        """
         user_prompt = (
             f"Test: {spec.name}\n"
             f"Description: {spec.description}\n\n"
@@ -211,9 +227,22 @@ class SelfHealerAgent(BaseAgent):
             "Diagnose the root cause and suggest a concrete fix."
         )
 
+        critique_prompt = (
+            "Evaluate this test failure diagnosis. Check:\n"
+            "1. Does failure_type accurately match the error message?\n"
+            "2. Is the fix_type appropriate for that failure type?\n"
+            "3. Are old_value and new_value specific and correct?\n"
+            "4. Is the confidence score justified?\n\n"
+            "Respond with JSON:\n"
+            '{"quality_score": 0.0-1.0, "issues": ["..."], "strengths": ["..."]}'
+        )
+
         try:
-            raw = await self._call_ai(
+            raw = await self._call_ai_with_reflexion(
                 messages=[{"role": "user", "content": user_prompt}],
+                critique_prompt=critique_prompt,
+                quality_threshold=0.8,
+                max_refinements=2,
                 json_mode=True,
             )
             return self._parse_json(raw)

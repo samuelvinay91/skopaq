@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Todo App{% endblock %}
+{% block content %}
+<div class="card" data-testid="landing-card">
+  <h1 data-testid="landing-title">Todo App</h1>
+  <p data-testid="landing-description">
+    A simple todo list application for testing E2E testing tools.
+    Manage your tasks, mark them as complete, and stay organized.
+  </p>
+  <br>
+  <a href="/todos" class="btn btn-primary" id="get-started" data-testid="get-started-link">
+    Get Started
+  </a>
+</div>
+{% endblock %}

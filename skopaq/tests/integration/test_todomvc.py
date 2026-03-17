@@ -364,14 +364,17 @@ class TestDiscoverTodoMVC:
 
         agent = AutoDiscoveryAgent()
 
-        # Mock AI responses: vision, flows, test suggestions
+        # Mock AI responses: vision + flows use ai.complete
         agent.ai.complete = AsyncMock(
             side_effect=[
                 _todomvc_vision_response(),
                 _todomvc_flows_response(),
-                _todomvc_test_suggestions_response(),
             ]
         )
+        # _generate_test_suggestions now uses _plan_and_execute internally.
+        # Mock it to return the parsed test suggestions directly.
+        test_data = json.loads(_todomvc_test_suggestions_response())["tests"]
+        agent._generate_test_suggestions = AsyncMock(return_value=test_data)
 
         # Mock Playwright
         mock_page = _make_todomvc_mock_page()
@@ -791,9 +794,10 @@ class TestFullPipeline:
             side_effect=[
                 _todomvc_vision_response(),
                 _todomvc_flows_response(),
-                _todomvc_test_suggestions_response(),
             ]
         )
+        test_data = json.loads(_todomvc_test_suggestions_response())["tests"]
+        discovery_agent._generate_test_suggestions = AsyncMock(return_value=test_data)
 
         mock_page = _make_todomvc_mock_page()
         mock_context = AsyncMock()

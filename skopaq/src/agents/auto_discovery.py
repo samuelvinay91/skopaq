@@ -182,12 +182,13 @@ class AutoDiscoveryAgent(BaseAgent):
         """Run discovery and store the result in *state['discovery']*."""
         app_url: str = state.get("app_url", "")
         max_pages: int = state.get("max_pages", 20)
+        use_crawlee: bool = state.get("use_crawlee", True)
 
         if not app_url:
             state["error"] = "app_url is required for discovery"
             return state
 
-        result = await self.discover(app_url, max_pages=max_pages)
+        result = await self.discover(app_url, max_pages=max_pages, use_crawlee=use_crawlee)
         state["discovery"] = result.to_dict()
         return state
 
@@ -201,6 +202,7 @@ class AutoDiscoveryAgent(BaseAgent):
         *,
         max_pages: int = 20,
         max_depth: int = 3,
+        use_crawlee: bool = True,
     ) -> DiscoveryResult:
         """Crawl *url*, analyse pages with vision, and return a :class:`DiscoveryResult`.
 
@@ -212,30 +214,52 @@ class AutoDiscoveryAgent(BaseAgent):
             Stop after visiting this many pages.
         max_depth:
             Maximum link-follow depth from the start page.
+        use_crawlee:
+            If ``True`` (default), use Crawlee's AdaptivePlaywrightCrawler
+            for faster crawling (3-5x speedup). Falls back to the legacy
+            Playwright BFS crawler if Crawlee is not installed or if
+            explicitly set to ``False``.
         """
-        self.logger.info("discovery_start", url=url, max_pages=max_pages)
+        self.logger.info("discovery_start", url=url, max_pages=max_pages, use_crawlee=use_crawlee)
 
-        base_domain = urlparse(url).netloc
-        visited: set[str] = set()
         pages: list[DiscoveredPage] = []
 
-        async with async_playwright() as pw:
-            browser = await pw.chromium.launch(headless=True)
-            context = await browser.new_context(viewport={"width": 1920, "height": 1080})
-            page = await context.new_page()
+        if use_crawlee:
+            pages = await self._crawl_with_crawlee(url, max_pages=max_pages, max_depth=max_depth)
 
-            await self._crawl(
-                page,
-                url,
-                depth=0,
-                max_depth=max_depth,
-                max_pages=max_pages,
-                base_domain=base_domain,
-                visited=visited,
-                pages=pages,
-            )
+        # Fallback to legacy Playwright crawler
+        if not pages:
+            if use_crawlee:
+                self.logger.info("crawlee_fallback", reason="crawlee unavailable or returned no pages")
+            pages = await self._crawl_with_playwright(url, max_pages=max_pages, max_depth=max_depth)
 
-            await browser.close()
+        # AI vision analysis for pages with screenshots
+        for page_info in pages:
+            if not hasattr(page_info, "_screenshot_b64"):
+                continue
+            screenshot_b64 = page_info._screenshot_b64  # type: ignore[attr-defined]
+            if screenshot_b64:
+                page_analysis = await self._analyse_page(
+                    screenshot_b64,
+                    page_info.title,
+                    page_info.url,
+                    page_info.elements,
+                )
+                # Enrich element purposes from AI analysis
+                enriched_elements = []
+                for el in page_info.elements:
+                    if el.get("type") in ("button", "link", "input"):
+                        enriched_elements.append({
+                            "type": el["type"],
+                            "text": el.get("text", el.get("placeholder", "")),
+                            "selector": el.get("selector", ""),
+                            "action": "click" if el["type"] in ("button", "link") else "fill",
+                            "purpose": page_analysis.get("element_purposes", {}).get(
+                                el.get("text", ""), ""
+                            ),
+                        })
+                if enriched_elements:
+                    page_info.elements = enriched_elements
 
         # Analyse flows
         flows = await self._analyse_flows(pages)
@@ -258,6 +282,103 @@ class AutoDiscoveryAgent(BaseAgent):
             tests=len(test_suggestions),
         )
         return result
+
+    # ------------------------------------------------------------------
+    # Crawlee-based crawling
+    # ------------------------------------------------------------------
+
+    async def _crawl_with_crawlee(
+        self,
+        url: str,
+        *,
+        max_pages: int = 20,
+        max_depth: int = 3,
+    ) -> list[DiscoveredPage]:
+        """Crawl using Crawlee's AdaptivePlaywrightCrawler.
+
+        Returns an empty list if Crawlee is not installed.
+        """
+        try:
+            from src.crawling import SkopaqCrawler
+        except (ImportError, ModuleNotFoundError):
+            self.logger.debug("crawlee_not_available")
+            return []
+
+        try:
+            crawler = SkopaqCrawler()
+            crawl_result = await crawler.crawl(
+                url, max_pages=max_pages, max_depth=max_depth
+            )
+        except Exception as exc:
+            self.logger.warning("crawlee_crawl_failed", error=str(exc))
+            return []
+
+        pages: list[DiscoveredPage] = []
+        for crawled in crawl_result.pages:
+            elements_data = crawled.elements or []
+
+            # Build element dicts matching DiscoveredPage schema
+            elements = []
+            for el in elements_data:
+                if el.get("type") in ("button", "link", "input"):
+                    elements.append({
+                        "type": el["type"],
+                        "text": el.get("text", el.get("placeholder", "")),
+                        "selector": el.get("selector", ""),
+                        "action": "click" if el["type"] in ("button", "link") else "fill",
+                    })
+
+            forms = [el for el in elements_data if el.get("type") == "form"]
+
+            discovered = DiscoveredPage(
+                url=crawled.url,
+                title=crawled.title,
+                elements=elements,
+                forms=forms,
+                links=crawled.links,
+            )
+
+            # Stash screenshot for AI analysis (temporary attr)
+            discovered._screenshot_b64 = crawled.screenshot_b64  # type: ignore[attr-defined]
+            pages.append(discovered)
+
+        return pages
+
+    # ------------------------------------------------------------------
+    # Legacy Playwright-based crawling
+    # ------------------------------------------------------------------
+
+    async def _crawl_with_playwright(
+        self,
+        url: str,
+        *,
+        max_pages: int = 20,
+        max_depth: int = 3,
+    ) -> list[DiscoveredPage]:
+        """Crawl using the legacy Playwright BFS approach."""
+        base_domain = urlparse(url).netloc
+        visited: set[str] = set()
+        pages: list[DiscoveredPage] = []
+
+        async with async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            context = await browser.new_context(viewport={"width": 1920, "height": 1080})
+            page = await context.new_page()
+
+            await self._crawl(
+                page,
+                url,
+                depth=0,
+                max_depth=max_depth,
+                max_pages=max_pages,
+                base_domain=base_domain,
+                visited=visited,
+                pages=pages,
+            )
+
+            await browser.close()
+
+        return pages
 
     # ------------------------------------------------------------------
     # Crawling
@@ -287,8 +408,8 @@ class AutoDiscoveryAgent(BaseAgent):
         self.logger.debug("crawl_page", url=url, depth=depth)
 
         try:
-            await page.goto(url, wait_until="networkidle", timeout=30_000)
-            await page.wait_for_timeout(1000)
+            await page.goto(url, wait_until="domcontentloaded", timeout=15_000)
+            await page.wait_for_timeout(300)  # brief settle for late-loading elements
 
             title = await page.title()
 
@@ -453,10 +574,70 @@ class AutoDiscoveryAgent(BaseAgent):
         pages: list[DiscoveredPage],
         flows: list[dict],
     ) -> list[dict]:
-        """Generate executable test suggestions from flows and pages."""
+        """Generate executable test suggestions using multi-step planning.
+
+        Uses ``_plan_and_execute()`` to decompose test generation into
+        sub-tasks: categorise surfaces, prioritise, then generate tests
+        for each category separately.
+        """
         if not pages and not flows:
             return []
 
+        page_summary = [
+            {"url": p.url, "title": p.title, "forms": len(p.forms), "links": len(p.links)}
+            for p in pages
+        ]
+
+        task = (
+            f"Generate comprehensive E2E test specifications for {app_url}.\n"
+            f"The app has {len(pages)} pages and {len(flows)} user flows.\n"
+            "For each test provide: name, description, priority, steps "
+            "(goto/click/fill/select/wait), and assertions "
+            "(url_contains/element_visible/text_contains).\n"
+            "Focus on critical paths first, then edge cases."
+        )
+
+        context = {
+            "app_url": app_url,
+            "pages": page_summary[:10],  # Cap to avoid token bloat
+            "flows": flows[:10],
+        }
+
+        try:
+            plan_result = await self._plan_and_execute(
+                task=task,
+                context=context,
+                max_steps=5,
+            )
+
+            # Parse the final synthesised result for test specs
+            final = plan_result.get("final_result", "")
+            data = _robust_json_parse(final)
+            tests = data.get("tests", [])
+            if tests:
+                return tests
+
+            # Fallback: collect tests from individual steps
+            all_tests = []
+            for step in plan_result.get("steps", []):
+                step_data = _robust_json_parse(step.get("result", ""))
+                all_tests.extend(step_data.get("tests", []))
+            if all_tests:
+                return all_tests
+
+        except Exception as exc:
+            self.logger.warning("plan_based_generation_failed", error=str(exc))
+
+        # Fallback: single-shot generation (always tried if planning produced nothing)
+        return await self._generate_test_suggestions_simple(app_url, pages, flows)
+
+    async def _generate_test_suggestions_simple(
+        self,
+        app_url: str,
+        pages: list[DiscoveredPage],
+        flows: list[dict],
+    ) -> list[dict]:
+        """Single-shot fallback for test generation (no planning)."""
         context_parts: list[str] = []
         if flows:
             context_parts.append(f"DISCOVERED FLOWS:\n{json.dumps(flows, indent=2)}")

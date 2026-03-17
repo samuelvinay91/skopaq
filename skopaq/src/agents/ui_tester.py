@@ -150,6 +150,20 @@ class UITesterAgent(BaseAgent):
         duration = time.monotonic() - start
         status = TestStatus.PASSED if error_message is None else TestStatus.FAILED
 
+        # If a test failed, notify the SelfHealer via the agent bus
+        if status == TestStatus.FAILED and error_message:
+            await self._send_to_agent(
+                to_agent="SelfHealerAgent",
+                topic="test_failed",
+                payload={
+                    "test_id": spec.id,
+                    "test_name": spec.name,
+                    "error_message": error_message,
+                    "steps_passed": steps_passed,
+                    "steps_failed": steps_failed,
+                },
+            )
+
         self.logger.info(
             "UI test complete",
             test_id=spec.id,

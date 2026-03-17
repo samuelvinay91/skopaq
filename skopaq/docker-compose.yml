@@ -25,6 +25,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U skopaq"]
       interval: 5s
@@ -43,18 +44,28 @@ services:
 
   cognee:
     image: cognee/cognee:latest
+    ports:
+      - "8005:8000"
     environment:
       - LLM_API_KEY=${ANTHROPIC_API_KEY}
+      - DB_PROVIDER=postgres
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=cognee
+      - DB_USERNAME=skopaq
+      - DB_PASSWORD=skopaq
+      - ENABLE_BACKEND_ACCESS_CONTROL=false
       - GRAPH_DATABASE_PROVIDER=falkor
       - GRAPH_DATABASE_URL=falkordb
       - GRAPH_DATABASE_PORT=6379
       - VECTOR_DB_PROVIDER=pgvector
-      - VECTOR_DB_URL=postgresql://skopaq:skopaq@postgres:5432/skopaq
+      - VECTOR_DB_URL=postgresql://skopaq:skopaq@postgres:5432/cognee
     depends_on:
       postgres:
         condition: service_healthy
       falkordb:
         condition: service_started
+    restart: unless-stopped
 
   falkordb:
     image: falkordb/falkordb:latest
@@ -64,7 +75,7 @@ services:
       - falkordata:/data
 
   langfuse:
-    image: langfuse/langfuse:latest
+    image: langfuse/langfuse:2
     ports:
       - "3200:3000"
     environment:
@@ -76,6 +87,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  todo-app:
+    build: ./test-apps/todo-app
+    ports:
+      - "5050:5050"
     restart: unless-stopped
 
 volumes:
