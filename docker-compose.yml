@@ -1,0 +1,83 @@
+services:
+  skopaq:
+    build: .
+    ports:
+      - "3100:3100"
+    env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./output:/app/output
+    restart: unless-stopped
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: skopaq
+      POSTGRES_PASSWORD: skopaq
+      POSTGRES_DB: skopaq
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skopaq"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  cognee:
+    image: cognee/cognee:latest
+    environment:
+      - LLM_API_KEY=${ANTHROPIC_API_KEY}
+      - GRAPH_DATABASE_PROVIDER=falkor
+      - GRAPH_DATABASE_URL=falkordb
+      - GRAPH_DATABASE_PORT=6379
+      - VECTOR_DB_PROVIDER=pgvector
+      - VECTOR_DB_URL=postgresql://skopaq:skopaq@postgres:5432/skopaq
+    depends_on:
+      postgres:
+        condition: service_healthy
+      falkordb:
+        condition: service_started
+
+  falkordb:
+    image: falkordb/falkordb:latest
+    ports:
+      - "6380:6379"
+    volumes:
+      - falkordata:/data
+
+  langfuse:
+    image: langfuse/langfuse:latest
+    ports:
+      - "3200:3000"
+    environment:
+      DATABASE_URL: postgresql://skopaq:skopaq@postgres:5432/skopaq
+      NEXTAUTH_URL: http://localhost:3200
+      NEXTAUTH_SECRET: skopaq-langfuse-secret
+      SALT: skopaq-langfuse-salt
+      TELEMETRY_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  falkordata:
