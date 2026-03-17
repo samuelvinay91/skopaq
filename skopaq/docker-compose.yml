@@ -4,6 +4,8 @@ services:
     ports:
       - "3100:3100"
     env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,6 +62,21 @@ services:
       - "6380:6379"
     volumes:
       - falkordata:/data
+
+  langfuse:
+    image: langfuse/langfuse:latest
+    ports:
+      - "3200:3000"
+    environment:
+      DATABASE_URL: postgresql://skopaq:skopaq@postgres:5432/skopaq
+      NEXTAUTH_URL: http://localhost:3200
+      NEXTAUTH_SECRET: skopaq-langfuse-secret
+      SALT: skopaq-langfuse-salt
+      TELEMETRY_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pgdata:
