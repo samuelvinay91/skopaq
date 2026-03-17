@@ -20,6 +20,8 @@ dependencies = [
     "uvicorn>=0.30.0",
     "starlette>=0.40.0",
     "sse-starlette>=2.0.0",
+    "langgraph>=1.0.5",
+    "langgraph-checkpoint-postgres>=2.0.0",
 ]
 
 [project.optional-dependencies]
