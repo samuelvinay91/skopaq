@@ -37,6 +37,9 @@ skopaq = "src.cli:main"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "-v --tb=short"
+markers = [
+    "integration: end-to-end pipeline tests against real web apps (skipped without ANTHROPIC_API_KEY)",
+]
 
 [tool.ruff]
 line-length = 100
