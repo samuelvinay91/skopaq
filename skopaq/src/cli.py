@@ -42,10 +42,14 @@ def discover(url: str, max_pages: int, output: str | None):
 def run(url: str, framework: str, output_dir: str):
     """Run full pipeline: discover → generate → execute → heal."""
     async def _run():
-        from src.core.pipeline import Pipeline
-        pipeline = Pipeline()
-        result = await pipeline.run(url, framework=framework)
-        click.echo(f"\nPipeline complete: {result.passed} passed, {result.failed} failed, {result.healed} healed")
+        from src.orchestrator.supervisor import create_supervisor_graph, create_initial_state
+        graph = create_supervisor_graph()
+        state = create_initial_state(url)
+        result = await graph.ainvoke(state)
+        passed = result.get("passed_count", 0)
+        failed = result.get("failed_count", 0)
+        healed = result.get("healed_count", 0)
+        click.echo(f"\nPipeline complete: {passed} passed, {failed} failed, {healed} healed")
     asyncio.run(_run())
 
 

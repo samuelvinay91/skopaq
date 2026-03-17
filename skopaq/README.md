@@ -20,9 +20,11 @@ URL → Discover → Generate → Export → Execute → Heal → Report
 ```bash
 git clone https://github.com/skopaq/skopaq
 cd skopaq
-cp .env.example .env   # add your ANTHROPIC_API_KEY
+cp .env.example .env   # add at least one AI provider key
 docker compose up -d
 ```
+
+Any LiteLLM-compatible provider works — Anthropic, OpenAI, Google Gemini, local Ollama, etc.
 
 ## MCP Integration (Primary Interface)
 
@@ -76,6 +78,7 @@ docker exec skopaq skopaq serve
 | `redis` | redis:7-alpine | Cache for healing patterns |
 | `cognee` | cognee/cognee:latest | Semantic memory (failure pattern learning) |
 | `falkordb` | falkordb/falkordb:latest | Graph DB backend for Cognee |
+| `langfuse` | langfuse/langfuse:latest | LLM observability and tracing |
 
 ## Configuration
 
@@ -83,13 +86,35 @@ Set in `.env` (see `.env.example`):
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `ANTHROPIC_API_KEY` | Yes | — | Your Anthropic API key |
-| `SKOPAQ_MODEL` | No | `claude-sonnet-4-5` | Claude model to use |
+| `ANTHROPIC_API_KEY` | * | — | Anthropic key (or any LiteLLM-supported provider key) |
+| `SKOPAQ_MODEL` | No | `claude-sonnet-4-5` | Default model (any LiteLLM model ID) |
+| `SKOPAQ_FAST_MODEL` | No | = `SKOPAQ_MODEL` | Fast/cheap tier (discovery, classification) |
+| `SKOPAQ_PREMIUM_MODEL` | No | = `SKOPAQ_MODEL` | Premium tier (complex healing, analysis) |
+| `SKOPAQ_BUDGET_LIMIT` | No | `5.00` | Max spend per run (USD) |
+| `SKOPAQ_MCP_API_KEY` | No | — | Bearer token for MCP auth (disabled if unset) |
 | `DATABASE_URL` | No | postgres://skopaq:skopaq@postgres:5432/skopaq | PostgreSQL connection |
 | `REDIS_URL` | No | redis://redis:6379/0 | Redis connection |
 | `SKOPAQ_HEADLESS` | No | `true` | Run browser headless |
 | `SKOPAQ_MAX_PAGES` | No | `20` | Max pages to discover |
 | `SKOPAQ_MAX_HEAL_ATTEMPTS` | No | `3` | Max healing retries per test |
+| `LANGFUSE_PUBLIC_KEY` | No | — | Langfuse public key for LLM tracing |
+| `LANGFUSE_SECRET_KEY` | No | — | Langfuse secret key |
+| `LANGFUSE_HOST` | No | `http://langfuse:3000` | Langfuse server URL |
+
+\* At least one AI provider key required. Supports `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or any LiteLLM-compatible key.
+
+### Multi-Model Support
+
+Skopaq uses [LiteLLM](https://docs.litellm.ai/) for model routing. You can mix providers across tiers:
+
+```bash
+# Use Claude for complex tasks, Ollama for fast ones
+SKOPAQ_FAST_MODEL=ollama/llama3.3
+SKOPAQ_MODEL=claude-sonnet-4-5
+SKOPAQ_PREMIUM_MODEL=claude-sonnet-4-5
+```
+
+Local models via Ollama work for discovery and classification. Cloud models recommended for healing and code generation.
 
 ## Supported Export Frameworks
 
@@ -106,8 +131,8 @@ Set in `.env` (see `.env.example`):
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│                    Pipeline Orchestrator                  │
-│              discover → plan → execute → heal            │
+│               LangGraph Supervisor                       │
+│         routes to agents based on pipeline phase         │
 └──────────────────────┬──────────────────────────────────┘
                        │
        ┌───────────────┼───────────────┐
@@ -116,8 +141,8 @@ Set in `.env` (see `.env.example`):
 │ Auto        │ │ Test        │ │ Self-Healer │
 │ Discovery   │ │ Planner     │ │ Agent       │
 ├─────────────┤ ├─────────────┤ ├─────────────┤
-│ Playwright  │ │ NLP Test    │ │ Pattern     │
-│ + Vision    │ │ Creator     │ │ Store       │
+│ Playwright  │ │ NLP Test    │ │ Cognee      │
+│ + Vision    │ │ Creator     │ │ Patterns    │
 └─────────────┘ └─────────────┘ └─────────────┘
        │               │               │
        ▼               ▼               ▼
@@ -125,7 +150,16 @@ Set in `.env` (see `.env.example`):
 │ UI Tester   │ │ API Tester  │ │ Export      │
 │ Agent       │ │ Agent       │ │ Engine      │
 └─────────────┘ └─────────────┘ └─────────────┘
+       │               │               │
+       └───────────────┴───────────────┘
+                       ▼
+               ┌─────────────┐
+               │  Reporter   │
+               │  Agent      │
+               └─────────────┘
 ```
+
+The supervisor is a compiled LangGraph `StateGraph` that routes between 7 agent nodes. Each agent runs, updates shared state, and returns control to the supervisor for the next routing decision. State is checkpointed after every node for durability.
 
 ## Development
 
