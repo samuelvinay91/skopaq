@@ -1,14 +1,15 @@
-"""In-memory + DB healing pattern store — replaces Cognee for OSS."""
+"""In-memory + Cognee healing pattern store."""
 import structlog
 
 logger = structlog.get_logger()
 
 
 class PatternStore:
-    """Simple pattern matching for self-healing (no Cognee dependency)."""
+    """Pattern matching for self-healing with optional Cognee semantic search."""
 
-    def __init__(self, database=None):
+    def __init__(self, database=None, cognee_client=None):
         self._db = database
+        self._cognee = cognee_client
         self._cache: list[dict] = []
 
     def add_pattern(self, failure_type: str, error_pattern: str, fix: str) -> None:
@@ -18,8 +19,15 @@ class PatternStore:
             "fix": fix,
         })
 
-    def find_patterns(self, failure_type: str, error_msg: str, limit: int = 5) -> list[dict]:
-        """Find matching patterns — exact type match, substring error match."""
+    async def find_patterns(self, failure_type: str, error_msg: str, limit: int = 5) -> list[dict]:
+        """Find matching patterns — Cognee semantic search with substring fallback."""
+        if self._cognee:
+            try:
+                return await self._cognee.find_similar(error_msg, limit=limit)
+            except Exception as e:
+                logger.warning("cognee_fallback", error=str(e))
+
+        # Fallback: substring matching
         matches = []
         for p in self._cache:
             if p["failure_type"] == failure_type:

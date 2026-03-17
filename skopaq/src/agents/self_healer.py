@@ -145,7 +145,7 @@ class SelfHealerAgent(BaseAgent):
 
         # ---- 1. Check PatternStore for known fixes ----
         for ftype in FailureType:
-            cached = self.pattern_store.find_patterns(ftype.value, error_msg, limit=1)
+            cached = await self.pattern_store.find_patterns(ftype.value, error_msg, limit=1)
             if cached:
                 self.logger.info(
                     "cached_pattern_found",
