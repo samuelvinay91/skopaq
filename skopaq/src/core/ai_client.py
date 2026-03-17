@@ -1,20 +1,41 @@
-"""Direct Anthropic SDK wrapper — single provider, no routing."""
+"""Multi-model AI client via LiteLLM — supports any provider."""
 import base64
 
-import anthropic
+import litellm
 import structlog
 
 logger = structlog.get_logger()
 
 
-class AIClient:
-    """Simple Anthropic API client with vision support."""
+class BudgetExceededError(Exception):
+    """Raised when cumulative API cost exceeds the configured budget limit."""
 
-    def __init__(self, api_key: str, model: str = "claude-sonnet-4-5"):
-        self.client = anthropic.Anthropic(api_key=api_key)
+
+class AIClient:
+    """LiteLLM-based client with tiered model routing and budget tracking."""
+
+    def __init__(
+        self,
+        model: str = "claude-sonnet-4-5",
+        fast_model: str | None = None,
+        premium_model: str | None = None,
+        budget_limit: float | None = None,
+    ):
         self.model = model
+        self.fast_model = fast_model or model
+        self.premium_model = premium_model or model
+        self.budget_limit = budget_limit
         self.total_input_tokens = 0
         self.total_output_tokens = 0
+        self._cumulative_cost = 0.0
+
+    def _tier_to_model(self, tier: str) -> str:
+        """Resolve a tier name to a model identifier."""
+        return {
+            "fast": self.fast_model,
+            "standard": self.model,
+            "premium": self.premium_model,
+        }.get(tier, self.model)
 
     async def complete(
         self,
@@ -22,42 +43,68 @@ class AIClient:
         *,
         system: str | None = None,
         model: str | None = None,
+        tier: str = "standard",
         max_tokens: int = 4096,
         temperature: float = 0.0,
         images: list[bytes] | None = None,
         json_mode: bool = False,
     ) -> str:
-        """Send a completion request to Anthropic. Returns the text content."""
-        model = model or self.model
-        kwargs: dict = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-        }
+        """Send a completion request via LiteLLM. Returns the text content."""
+        # Budget check
+        if self.budget_limit and self._cumulative_cost >= self.budget_limit:
+            raise BudgetExceededError(
+                f"Budget exceeded: ${self._cumulative_cost:.4f} >= ${self.budget_limit:.2f}"
+            )
+
+        resolved_model = model or self._tier_to_model(tier)
+
+        # Build messages with optional system prompt
+        full_messages = []
         if system:
-            kwargs["system"] = system
+            full_messages.append({"role": "system", "content": system})
 
         if images:
             messages = self._inject_images(messages, images)
 
-        kwargs["messages"] = messages
+        full_messages.extend(messages)
 
-        response = self.client.messages.create(**kwargs)
+        kwargs: dict = {
+            "model": resolved_model,
+            "messages": full_messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
 
-        self.total_input_tokens += response.usage.input_tokens
-        self.total_output_tokens += response.usage.output_tokens
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
 
-        text = response.content[0].text
+        response = await litellm.acompletion(**kwargs)
+
+        # Track usage
+        usage = response.usage
+        self.total_input_tokens += usage.prompt_tokens
+        self.total_output_tokens += usage.completion_tokens
+
+        # Track cost
+        try:
+            cost = litellm.completion_cost(completion_response=response)
+            self._cumulative_cost += cost
+        except Exception:
+            pass  # Cost data not available for all providers
+
+        text = response.choices[0].message.content
         logger.debug(
             "ai_complete",
-            model=model,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
+            model=resolved_model,
+            tier=tier,
+            input_tokens=usage.prompt_tokens,
+            output_tokens=usage.completion_tokens,
+            cumulative_cost=f"${self._cumulative_cost:.4f}",
         )
         return text
 
     def _inject_images(self, messages: list[dict], images: list[bytes]) -> list[dict]:
-        """Add base64-encoded images to the last user message."""
+        """Add base64-encoded images to the last user message (OpenAI format)."""
         messages = [m.copy() for m in messages]
         last_user = None
         for i in range(len(messages) - 1, -1, -1):
@@ -73,13 +120,10 @@ class AIClient:
             content = [{"type": "text", "text": content}]
 
         for img in images:
+            b64 = base64.b64encode(img).decode()
             content.insert(0, {
-                "type": "image",
-                "source": {
-                    "type": "base64",
-                    "media_type": "image/png",
-                    "data": base64.b64encode(img).decode(),
-                },
+                "type": "image_url",
+                "image_url": {"url": f"data:image/png;base64,{b64}"},
             })
 
         messages[last_user] = {**messages[last_user], "content": content}
@@ -90,4 +134,5 @@ class AIClient:
         return {
             "total_input_tokens": self.total_input_tokens,
             "total_output_tokens": self.total_output_tokens,
+            "total_cost_usd": self._cumulative_cost,
         }
