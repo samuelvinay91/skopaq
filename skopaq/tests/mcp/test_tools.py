@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from src.mcp.tools import SkopaqTools
-from src.storage.models import DiscoveryResult, PipelineRun, TestResult, TestStatus
+from src.storage.models import DiscoveryResult
 
 
 # ---------------------------------------------------------------------------
@@ -113,28 +113,26 @@ class TestExportTool:
 
 class TestRunTool:
     async def test_run_tool(self, tools: SkopaqTools):
-        """Mock Pipeline.run and verify the summary dict."""
-        fake_run = PipelineRun(
-            id="run-123",
-            app_url="http://localhost:3000",
-            status="completed",
-            results=[
-                TestResult(test_id="t1", status=TestStatus.PASSED),
-                TestResult(test_id="t2", status=TestStatus.FAILED),
-                TestResult(test_id="t3", status=TestStatus.HEALED),
-            ],
-        )
+        """Mock supervisor graph and verify the summary dict."""
+        fake_result = {
+            "task_complete": True,
+            "passed_count": 2,
+            "failed_count": 1,
+            "total_cost": 0.05,
+            "error": None,
+        }
 
-        tools.pipeline.run = AsyncMock(return_value=fake_run)
+        with patch("src.orchestrator.supervisor.create_supervisor_graph") as mock_graph:
+            compiled = AsyncMock()
+            compiled.ainvoke = AsyncMock(return_value=fake_result)
+            mock_graph.return_value = compiled
 
-        result = await tools.run("http://localhost:3000")
+            result = await tools.run("http://localhost:3000")
 
-        assert result["run_id"] == "run-123"
         assert result["status"] == "completed"
-        assert result["passed"] == 1
+        assert result["passed"] == 2
         assert result["failed"] == 1
-        assert result["healed"] == 1
-        assert result["total"] == 3
+        assert result["total_cost"] == 0.05
 
 
 class TestStatusTool:
@@ -145,24 +143,16 @@ class TestStatusTool:
 
     async def test_status_after_run(self, tools: SkopaqTools):
         """After a run, status returns summary data."""
-        fake_run = PipelineRun(
-            id="run-456",
-            app_url="http://localhost:3000",
-            status="completed",
-            results=[
-                TestResult(test_id="t1", status=TestStatus.PASSED),
-                TestResult(test_id="t2", status=TestStatus.PASSED),
-            ],
-        )
-        tools._last_run = fake_run
-
+        tools._last_run = {
+            "task_complete": True,
+            "passed_count": 2,
+            "failed_count": 0,
+            "total_cost": 0.03,
+        }
         result = await tools.status()
-
-        assert result["run_id"] == "run-456"
         assert result["status"] == "completed"
         assert result["passed"] == 2
         assert result["failed"] == 0
-        assert result["healed"] == 0
 
 
 class TestHealTool:
@@ -173,7 +163,7 @@ class TestHealTool:
 
     async def test_heal_with_test_id(self, tools: SkopaqTools):
         """Heal with a previous run and test_id returns heal_requested."""
-        tools._last_run = PipelineRun(id="run-789", app_url="http://localhost:3000")
+        tools._last_run = {"task_complete": True}
         result = await tools.heal(test_id="test-42")
         assert result["status"] == "heal_requested"
         assert result["test_id"] == "test-42"

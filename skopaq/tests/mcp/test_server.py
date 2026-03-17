@@ -92,6 +92,7 @@ class TestToolsCall:
             mock_settings.return_value.fast_model = "claude-sonnet-4-5"
             mock_settings.return_value.premium_model = "claude-sonnet-4-5"
             mock_settings.return_value.budget_limit = 5.0
+            mock_settings.return_value.mcp_api_key = None
 
             r = client.post("/mcp", json={
                 "method": "tools/call",
@@ -114,6 +115,7 @@ class TestToolsCall:
             mock_settings.return_value.fast_model = "claude-sonnet-4-5"
             mock_settings.return_value.premium_model = "claude-sonnet-4-5"
             mock_settings.return_value.budget_limit = 5.0
+            mock_settings.return_value.mcp_api_key = None
 
             r = client.post("/mcp", json={
                 "method": "tools/call",
@@ -130,6 +132,7 @@ class TestToolsCall:
             mock_settings.return_value.fast_model = "claude-sonnet-4-5"
             mock_settings.return_value.premium_model = "claude-sonnet-4-5"
             mock_settings.return_value.budget_limit = 5.0
+            mock_settings.return_value.mcp_api_key = None
 
             specs = [{
                 "id": "t1",
@@ -165,3 +168,42 @@ class TestUnknownMethod:
         r = client.post("/mcp", json={"method": "unknown/method", "params": {}})
         assert r.status_code == 400
         assert "error" in r.json()
+
+
+# ---------------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------------
+
+
+class TestMCPAuth:
+    def test_auth_rejects_no_key(self, client: TestClient):
+        """When MCP_API_KEY is set, requests without auth get 401."""
+        with patch("src.mcp.server._get_mcp_api_key", return_value="secret-key"):
+            r = client.post("/mcp", json={"method": "tools/list", "params": {}})
+            assert r.status_code == 401
+
+    def test_auth_accepts_valid_key(self, client: TestClient):
+        """With correct Bearer token, request succeeds."""
+        with patch("src.mcp.server._get_mcp_api_key", return_value="secret-key"):
+            r = client.post(
+                "/mcp",
+                json={"method": "tools/list", "params": {}},
+                headers={"Authorization": "Bearer secret-key"},
+            )
+            assert r.status_code == 200
+
+    def test_auth_rejects_wrong_key(self, client: TestClient):
+        """Wrong Bearer token gets 401."""
+        with patch("src.mcp.server._get_mcp_api_key", return_value="secret-key"):
+            r = client.post(
+                "/mcp",
+                json={"method": "tools/list", "params": {}},
+                headers={"Authorization": "Bearer wrong-key"},
+            )
+            assert r.status_code == 401
+
+    def test_no_auth_when_key_not_set(self, client: TestClient):
+        """When no MCP_API_KEY is configured, all requests pass through."""
+        with patch("src.mcp.server._get_mcp_api_key", return_value=None):
+            r = client.post("/mcp", json={"method": "tools/list", "params": {}})
+            assert r.status_code == 200

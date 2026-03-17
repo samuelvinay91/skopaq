@@ -148,6 +148,18 @@ async def _dispatch(name: str, arguments: dict) -> dict | list:
 
 
 # ---------------------------------------------------------------------------
+# Auth helper
+# ---------------------------------------------------------------------------
+
+
+def _get_mcp_api_key() -> str | None:
+    """Get the configured MCP API key (None = no auth required)."""
+    from src.core.config import get_settings
+
+    return get_settings().mcp_api_key
+
+
+# ---------------------------------------------------------------------------
 # HTTP endpoints
 # ---------------------------------------------------------------------------
 
@@ -164,6 +176,13 @@ async def mcp_handler(request: Request) -> JSONResponse:
     - ``tools/list`` -- return available tool definitions
     - ``tools/call`` -- execute a tool and return the result
     """
+    # Auth check
+    api_key = _get_mcp_api_key()
+    if api_key:
+        auth_header = request.headers.get("Authorization", "")
+        if not auth_header.startswith("Bearer ") or auth_header[7:] != api_key:
+            return JSONResponse({"error": "Unauthorized"}, status_code=401)
+
     body = await request.json()
     method = body.get("method", "")
     params = body.get("params", {})
