@@ -1,0 +1,141 @@
+# Skopaq
+
+> Autonomous E2E test automation. Point it at a web app, get production-ready tests that self-heal when they break.
+
+## What is Skopaq?
+
+Skopaq is an AI-powered testing agent that autonomously discovers, generates, executes, and heals end-to-end tests for web applications. It works with any AI provider (Anthropic, OpenAI, Google, Ollama local models) via LiteLLM.
+
+## Quick Start
+
+```bash
+git clone https://github.com/samuelvinay91/skopaq
+cd skopaq
+cp .env.example .env   # add your AI provider API key
+docker compose up -d   # starts 6 containers
+```
+
+Then add to your IDE (Claude Code, Cursor, Windsurf, etc.):
+
+```json
+{
+  "mcpServers": {
+    "skopaq": { "url": "http://localhost:3100/mcp" }
+  }
+}
+```
+
+Prompt your IDE: "Discover and test my app at http://host.docker.internal:3000"
+
+## Architecture
+
+```
+URL → Discover → Generate → Export → Execute → Heal → Report
+```
+
+Orchestrated by a LangGraph supervisor with 7 AI agent nodes:
+- **AutoDiscovery** — Crawls app with Playwright + AI vision to find routes, forms, flows
+- **TestPlanner** — Creates test specs from discovered flows
+- **NLPTestCreator** — Converts natural language descriptions to test specs
+- **UITester** — Executes browser-based UI tests
+- **APITester** — Tests API endpoints with validation
+- **SelfHealer** — Analyzes failures, fixes broken selectors/assertions using semantic memory (Cognee)
+- **Reporter** — Generates Markdown + JSON reports
+
+## Docker Compose Stack (6 containers)
+
+| Service | Purpose |
+|---------|---------|
+| skopaq | Python core — agents, LangGraph supervisor, MCP server, CLI |
+| postgres | pgvector — checkpoints, healing patterns, embeddings |
+| redis | Cache for healing patterns |
+| cognee | Semantic memory for failure pattern learning |
+| falkordb | Graph DB backend for Cognee |
+| langfuse | Self-hosted AI observability dashboard |
+
+## Configuration (.env)
+
+```bash
+# Required — at least one AI provider key
+ANTHROPIC_API_KEY=sk-ant-...
+# OPENAI_API_KEY=sk-...
+# GEMINI_API_KEY=...
+
+# Model tiers (all default to SKOPAQ_MODEL if not set)
+SKOPAQ_MODEL=claude-sonnet-4-5         # standard tasks
+SKOPAQ_FAST_MODEL=claude-haiku-4-5     # cheap tasks (UI/API test steps)
+SKOPAQ_PREMIUM_MODEL=claude-sonnet-4-5 # complex tasks (discovery, healing)
+
+# Local models via Ollama
+# SKOPAQ_FAST_MODEL=ollama/llama3.3
+# SKOPAQ_PREMIUM_MODEL=ollama/qwen2.5-vl  # vision support
+
+# Budget limit per pipeline run (default $5)
+SKOPAQ_BUDGET_LIMIT=5.00
+
+# MCP authentication (optional)
+# SKOPAQ_MCP_API_KEY=your-secret-key
+```
+
+## MCP Tools
+
+| Tool | Description |
+|------|-------------|
+| `skopaq_discover` | Crawl app, return discovered pages + flows |
+| `skopaq_generate` | Generate test specs from discovered flows |
+| `skopaq_export` | Convert specs to framework code (10+ frameworks) |
+| `skopaq_run` | Full pipeline: discover → generate → execute → heal |
+| `skopaq_heal` | Re-heal failed tests from last run |
+| `skopaq_status` | Show current test suite health |
+
+## Supported Export Frameworks
+
+| Language | Frameworks |
+|----------|-----------|
+| Python | Playwright, Selenium, Pytest |
+| TypeScript | Playwright, Cypress, Puppeteer |
+| Java | Selenium + JUnit |
+| C# | Selenium + NUnit, Playwright |
+| Ruby | Capybara, Selenium |
+| Go | Rod |
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| `src/orchestrator/supervisor.py` | LangGraph StateGraph supervisor |
+| `src/agents/base.py` | BaseAgent with `_call_ai()` and tier routing |
+| `src/core/ai_client.py` | LiteLLM wrapper with budget enforcement |
+| `src/core/config.py` | Pydantic settings (env vars) |
+| `src/mcp/server.py` | Starlette MCP server with optional auth |
+| `src/mcp/tools.py` | MCP tool implementations |
+| `src/healing/pattern_store.py` | Cognee semantic + substring pattern matching |
+| `src/export/engine.py` | Multi-framework code generation |
+
+## CLI
+
+```bash
+docker exec skopaq skopaq discover http://localhost:3000
+docker exec skopaq skopaq run http://localhost:3000
+docker exec skopaq skopaq export --framework playwright-ts
+docker exec skopaq skopaq serve
+```
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest                  # 197 tests
+ruff check src/ tests/  # lint
+```
+
+## Tech Stack
+
+- Python 3.12, LiteLLM, LangGraph, Playwright, Starlette
+- PostgreSQL (pgvector), Redis, Cognee, FalkorDB
+- Langfuse (self-hosted observability)
+- Docker Compose
+
+## License
+
+AGPL-3.0

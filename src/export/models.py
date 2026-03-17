@@ -103,11 +103,29 @@ class ExportConfig:
     custom_fixtures: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self):
-        """Convert string values to enums."""
+        """Convert string values to enums, resolving ambiguous framework names."""
         if isinstance(self.language, str):
             self.language = SupportedLanguage(self.language.lower())
         if isinstance(self.framework, str):
-            self.framework = SupportedFramework(self.framework.lower())
+            fw = self.framework.lower()
+            # Resolve ambiguous "playwright"/"selenium" based on language
+            if fw == "playwright" and self.language != SupportedLanguage.PYTHON:
+                fw_map = {
+                    SupportedLanguage.TYPESCRIPT: "playwright-ts",
+                    SupportedLanguage.CSHARP: "playwright-csharp",
+                }
+                fw = fw_map.get(self.language, fw)
+            elif fw == "selenium" and self.language not in (
+                SupportedLanguage.PYTHON,
+                SupportedLanguage.RUBY,
+            ):
+                fw_map = {
+                    SupportedLanguage.JAVA: "selenium-java",
+                    SupportedLanguage.CSHARP: "selenium-csharp",
+                    SupportedLanguage.RUBY: "selenium-ruby",
+                }
+                fw = fw_map.get(self.language, fw)
+            self.framework = SupportedFramework(fw)
 
     def validate(self) -> list[str]:
         """Validate the configuration.

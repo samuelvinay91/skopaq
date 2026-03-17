@@ -10,10 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY pyproject.toml .
-RUN pip install --no-cache-dir -e . && playwright install --with-deps chromium
-
+# Copy source and install (non-editable for Docker)
 COPY . .
+RUN pip install --no-cache-dir . && playwright install --with-deps chromium
 
 EXPOSE 3100
 
