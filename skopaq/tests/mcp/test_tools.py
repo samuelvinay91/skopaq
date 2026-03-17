@@ -16,11 +16,13 @@ from src.storage.models import DiscoveryResult, PipelineRun, TestResult, TestSta
 
 @pytest.fixture()
 def tools():
-    """SkopaqTools instance with a dummy API key."""
+    """SkopaqTools instance with mocked settings."""
     with patch("src.core.config.get_settings") as mock_settings:
-        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
         mock_settings.return_value.model = "claude-sonnet-4-5"
-        return SkopaqTools(api_key="sk-ant-test")
+        mock_settings.return_value.fast_model = "claude-haiku-4-5"
+        mock_settings.return_value.premium_model = "claude-opus-4-5"
+        mock_settings.return_value.budget_limit = 5.0
+        return SkopaqTools()
 
 
 # ---------------------------------------------------------------------------

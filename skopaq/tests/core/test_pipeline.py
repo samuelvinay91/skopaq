@@ -107,7 +107,7 @@ async def test_pipeline_full_run():
         api_inst = AsyncMock()
         MockAPI.return_value = api_inst
 
-        pipeline = Pipeline(api_key="test-key")
+        pipeline = Pipeline()
         result = await pipeline.run("http://localhost:3000")
 
     assert result.status == "completed"
@@ -160,7 +160,7 @@ async def test_pipeline_with_healing():
         healer_inst.heal.return_value = healed_spec
         MockHealer.return_value = healer_inst
 
-        pipeline = Pipeline(api_key="test-key", max_heal_attempts=3)
+        pipeline = Pipeline(max_heal_attempts=3)
         result = await pipeline.run("http://localhost:3000")
 
     assert result.status == "completed"
@@ -211,7 +211,7 @@ async def test_pipeline_healing_gives_up():
         healer_inst.heal.return_value = None
         MockHealer.return_value = healer_inst
 
-        pipeline = Pipeline(api_key="test-key")
+        pipeline = Pipeline()
         result = await pipeline.run("http://localhost:3000")
 
     assert result.status == "completed"
@@ -236,7 +236,7 @@ async def test_pipeline_error_handling():
         discovery_inst.discover.side_effect = RuntimeError("Connection refused")
         MockDiscovery.return_value = discovery_inst
 
-        pipeline = Pipeline(api_key="test-key")
+        pipeline = Pipeline()
         result = await pipeline.run("http://unreachable:9999")
 
     assert result.status == "failed"
@@ -274,7 +274,7 @@ async def test_pipeline_api_vs_ui_routing():
         api_inst.run_test.return_value = _passed_result("api-route")
         MockAPI.return_value = api_inst
 
-        pipeline = Pipeline(api_key="test-key")
+        pipeline = Pipeline()
         result = await pipeline.run("http://localhost:3000")
 
     assert result.status == "completed"

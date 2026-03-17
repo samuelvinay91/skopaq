@@ -2,61 +2,24 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 
 # ---------------------------------------------------------------------------
-# Anthropic client mocks
+# LiteLLM mocks
 # ---------------------------------------------------------------------------
 
 @pytest.fixture()
-def mock_anthropic_client():
-    """Synchronous Anthropic client mock.
+def mock_litellm():
+    """Mock litellm.acompletion for agent tests."""
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock(message=MagicMock(content='{"test": true}'))]
+    mock_response.usage = MagicMock(prompt_tokens=50, completion_tokens=25)
 
-    Returns a MagicMock whose ``.messages.create()`` returns a response
-    with ``.content[0].text`` and ``.usage`` attributes.
-    """
-    client = MagicMock()
-
-    content_block = MagicMock()
-    content_block.text = "mock response text"
-
-    usage = MagicMock()
-    usage.input_tokens = 100
-    usage.output_tokens = 50
-
-    response = MagicMock()
-    response.content = [content_block]
-    response.usage = usage
-
-    client.messages.create.return_value = response
-    return client
-
-
-@pytest.fixture()
-def mock_async_anthropic_client():
-    """Asynchronous Anthropic client mock.
-
-    Returns an AsyncMock whose ``.messages.create()`` returns a response
-    with ``.content[0].text`` and ``.usage`` attributes.
-    """
-    client = AsyncMock()
-
-    content_block = MagicMock()
-    content_block.text = "mock response text"
-
-    usage = MagicMock()
-    usage.input_tokens = 100
-    usage.output_tokens = 50
-
-    response = MagicMock()
-    response.content = [content_block]
-    response.usage = usage
-
-    client.messages.create.return_value = response
-    return client
+    with patch("src.core.ai_client.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response) as mock:
+        yield mock
 
 
 # ---------------------------------------------------------------------------

@@ -6,8 +6,8 @@ from src.export import ExportEngine, ExportConfig
 class SkopaqTools:
     """Tool implementations called by MCP server."""
 
-    def __init__(self, api_key: str | None = None):
-        self.pipeline = Pipeline(api_key=api_key)
+    def __init__(self):
+        self.pipeline = Pipeline()
         self.export_engine = ExportEngine()
         self._last_run = None
 
@@ -15,7 +15,7 @@ class SkopaqTools:
         """Crawl app and return discovered flows."""
         from src.agents.auto_discovery import AutoDiscoveryAgent
 
-        agent = AutoDiscoveryAgent(api_key=self.pipeline.api_key)
+        agent = AutoDiscoveryAgent()
         result = await agent.discover(url)
         return result.to_dict()
 
@@ -23,7 +23,7 @@ class SkopaqTools:
         """Generate test specs from discovered flows."""
         from src.agents.test_planner import TestPlannerAgent
 
-        planner = TestPlannerAgent(api_key=self.pipeline.api_key)
+        planner = TestPlannerAgent()
         specs = await planner.plan(discovery)
         return [s.to_dict() for s in specs]
 

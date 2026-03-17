@@ -15,8 +15,7 @@ logger = structlog.get_logger()
 class Pipeline:
     """Fixed-order pipeline: discover → plan → execute → heal."""
 
-    def __init__(self, api_key: str | None = None, max_heal_attempts: int = 3):
-        self.api_key = api_key
+    def __init__(self, max_heal_attempts: int = 3):
         self.max_heal_attempts = max_heal_attempts
 
     async def run(self, app_url: str, *, framework: str | None = None) -> PipelineRun:
@@ -25,16 +24,16 @@ class Pipeline:
 
         try:
             # Stage 1: Discover
-            discovery_agent = AutoDiscoveryAgent(api_key=self.api_key)
+            discovery_agent = AutoDiscoveryAgent()
             run.discovery = await discovery_agent.discover(app_url)
 
             # Stage 2: Generate test specs
-            planner = TestPlannerAgent(api_key=self.api_key)
+            planner = TestPlannerAgent()
             run.test_specs = await planner.plan(run.discovery.to_dict())
 
             # Stage 3: Execute tests
-            ui_tester = UITesterAgent(api_key=self.api_key)
-            api_tester = APITesterAgent(api_key=self.api_key)
+            ui_tester = UITesterAgent()
+            api_tester = APITesterAgent()
 
             for spec in run.test_specs:
                 is_api = any(s.action in ("get", "post", "put", "delete", "patch") for s in spec.steps)
@@ -45,7 +44,7 @@ class Pipeline:
             # Stage 4: Heal failed tests
             failed = [(i, r) for i, r in enumerate(run.results) if r.status == TestStatus.FAILED]
             if failed:
-                healer = SelfHealerAgent(api_key=self.api_key)
+                healer = SelfHealerAgent()
                 for idx, result in failed:
                     spec = run.test_specs[idx]
                     for attempt in range(1, self.max_heal_attempts + 1):

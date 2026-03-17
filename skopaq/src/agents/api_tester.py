@@ -36,12 +36,11 @@ class APITesterAgent(BaseAgent):
     def __init__(
         self,
         *,
-        api_key: str | None = None,
         model: str | None = None,
         auth_token: str | None = None,
         timeout: float = 30.0,
     ):
-        super().__init__(api_key=api_key, model=model)
+        super().__init__(model=model)
         self._auth_token: str | None = auth_token
         self._timeout: float = timeout
         self._variables: dict[str, Any] = {}
