@@ -1,0 +1,227 @@
+{
+  "app_name": "Todo App",
+  "metrics": {
+    "discovery_coverage": 0.7777777777777778,
+    "flow_coverage": 1.0,
+    "mutation_score": 1.0,
+    "false_positive_rate": 0.0,
+    "heal_rate": 0.0,
+    "heal_accuracy": 0.0,
+    "time_to_test": 120.0,
+    "cost_per_test": 0.015,
+    "overall_score": 70.49,
+    "metadata": {
+      "seed": 42,
+      "total_mutation_types": 7,
+      "mutations_applied": 7,
+      "mutations_reverted": 7,
+      "reverts_verified": 7,
+      "app_url": "http://localhost:5050",
+      "app_dir": "/Users/bvk/Downloads/e2e-testing-agent/skopaq/test-apps/todo-app"
+    }
+  },
+  "timestamp": "2026-03-17T14:28:08.093988+00:00",
+  "version": "0.1.0",
+  "duration_seconds": 0.1650819579954259,
+  "mutation_details": [
+    {
+      "mutation_type": "selector_rename",
+      "applied": true,
+      "description": "selector_rename: 'data-testid=\"add-btn\"' -> 'data-testid=\"submit-btn\"'",
+      "file": "templates/todos.html",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    },
+    {
+      "mutation_type": "text_change",
+      "applied": true,
+      "description": "text_change: 'About</h1>' -> 'Info</h1>'",
+      "file": "templates/about.html",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    },
+    {
+      "mutation_type": "element_removal",
+      "applied": true,
+      "description": "Removed About link from navbar",
+      "file": "",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    },
+    {
+      "mutation_type": "route_change",
+      "applied": true,
+      "description": "route_change: '@app.route(\"/about\")' -> '@app.route(\"/info\")'",
+      "file": "app.py",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    },
+    {
+      "mutation_type": "api_schema_change",
+      "applied": true,
+      "description": "api_schema_change: '{\"status\": \"ok\", \"todo_count\": len(todos' -> '{\"healthy\": True, \"count\": len(todos)}'",
+      "file": "app.py",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    },
+    {
+      "mutation_type": "validation_removal",
+      "applied": true,
+      "description": "validation_removal: '    if not text:\n        return jsonify(' -> ''",
+      "file": "app.py",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    },
+    {
+      "mutation_type": "layout_change",
+      "applied": true,
+      "description": "Swapped Add button and input field order",
+      "file": "",
+      "detected": null,
+      "probe_health_status": 200,
+      "probe_todos_status": 200,
+      "revert_verified": true,
+      "reverted": true
+    }
+  ],
+  "discovery_details": {
+    "found_elements": [
+      {
+        "type": "link",
+        "text": "Todo App",
+        "selector": "[data-testid=\"nav-home\"]"
+      },
+      {
+        "type": "link",
+        "text": "Todos",
+        "selector": "[data-testid=\"nav-todos\"]"
+      },
+      {
+        "type": "link",
+        "text": "About",
+        "selector": "[data-testid=\"nav-about\"]"
+      },
+      {
+        "type": "link",
+        "text": "Get Started",
+        "selector": "#get-started"
+      },
+      {
+        "type": "input",
+        "text": "What needs to be done?",
+        "selector": "[data-testid=\"new-todo-input\"]"
+      },
+      {
+        "type": "button",
+        "text": "Add",
+        "selector": "[data-testid=\"add-btn\"]"
+      },
+      {
+        "type": "checkbox",
+        "text": "Toggle todo",
+        "selector": "[data-testid=\"todo-check\"]"
+      }
+    ],
+    "found_flows": [
+      {
+        "name": "Navigate from landing to todos",
+        "steps": [
+          {
+            "page": "/",
+            "action": "click Get Started"
+          },
+          {
+            "page": "/todos",
+            "action": "verify page"
+          }
+        ]
+      },
+      {
+        "name": "Add a new todo",
+        "steps": [
+          {
+            "page": "/todos",
+            "action": "fill input"
+          },
+          {
+            "page": "/todos",
+            "action": "click Add"
+          },
+          {
+            "page": "/todos",
+            "action": "verify item"
+          }
+        ]
+      },
+      {
+        "name": "Toggle todo completion",
+        "steps": [
+          {
+            "page": "/todos",
+            "action": "click checkbox"
+          },
+          {
+            "page": "/todos",
+            "action": "verify style"
+          }
+        ]
+      },
+      {
+        "name": "Delete a todo",
+        "steps": [
+          {
+            "page": "/todos",
+            "action": "click Delete"
+          },
+          {
+            "page": "/todos",
+            "action": "verify removed"
+          }
+        ]
+      },
+      {
+        "name": "Navigate via navbar",
+        "steps": [
+          {
+            "page": "/",
+            "action": "click Todos"
+          },
+          {
+            "page": "/todos",
+            "action": "click About"
+          },
+          {
+            "page": "/about",
+            "action": "click brand"
+          },
+          {
+            "page": "/",
+            "action": "verify"
+          }
+        ]
+      }
+    ],
+    "ground_truth_elements_count": 9,
+    "ground_truth_flows_count": 7
+  },
+  "healing_details": [],
+  "errors": []
+}

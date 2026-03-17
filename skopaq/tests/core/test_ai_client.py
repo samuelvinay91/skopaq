@@ -91,3 +91,93 @@ def test_ai_client_cost_summary():
     assert summary["total_input_tokens"] == 500
     assert summary["total_output_tokens"] == 200
     assert summary["total_cost_usd"] == 0.05
+
+
+def test_is_anthropic_model():
+    assert AIClient._is_anthropic_model("claude-sonnet-4-5") is True
+    assert AIClient._is_anthropic_model("claude-haiku-4-5") is True
+    assert AIClient._is_anthropic_model("anthropic/claude-opus-4-5") is True
+    assert AIClient._is_anthropic_model("gpt-4o") is False
+    assert AIClient._is_anthropic_model("gemini-pro") is False
+    assert AIClient._is_anthropic_model("ollama/llama3") is False
+
+
+@pytest.mark.asyncio
+async def test_prompt_caching_anthropic_model():
+    """System prompt gets cache_control when model is Anthropic."""
+    client = AIClient(model="claude-sonnet-4-5")
+
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock(message=MagicMock(content="ok"))]
+    mock_response.usage = MagicMock(
+        prompt_tokens=100, completion_tokens=10,
+        cache_read_input_tokens=80, cache_creation_input_tokens=0,
+    )
+
+    with patch("src.core.ai_client.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response) as mock_call:
+        await client.complete(
+            messages=[{"role": "user", "content": "test"}],
+            system="You are a testing agent.",
+        )
+        call_kwargs = mock_call.call_args[1]
+        system_msg = call_kwargs["messages"][0]
+        assert system_msg["role"] == "system"
+        # Content should be a list with cache_control
+        assert isinstance(system_msg["content"], list)
+        assert system_msg["content"][0]["cache_control"] == {"type": "ephemeral"}
+        assert system_msg["content"][0]["text"] == "You are a testing agent."
+
+    # Cache read tokens tracked
+    assert client.total_cache_read_tokens == 80
+
+
+@pytest.mark.asyncio
+async def test_prompt_caching_non_anthropic_model():
+    """Non-Anthropic models get plain system prompt (no cache_control)."""
+    client = AIClient(model="gpt-4o")
+
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock(message=MagicMock(content="ok"))]
+    mock_response.usage = MagicMock(prompt_tokens=50, completion_tokens=10)
+
+    with patch("src.core.ai_client.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response) as mock_call:
+        await client.complete(
+            messages=[{"role": "user", "content": "test"}],
+            system="You are a testing agent.",
+        )
+        call_kwargs = mock_call.call_args[1]
+        system_msg = call_kwargs["messages"][0]
+        # Plain string content, no cache_control
+        assert system_msg["content"] == "You are a testing agent."
+
+
+@pytest.mark.asyncio
+async def test_prompt_caching_disabled():
+    """cache_system_prompt=False sends plain system even for Anthropic."""
+    client = AIClient(model="claude-sonnet-4-5")
+
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock(message=MagicMock(content="ok"))]
+    mock_response.usage = MagicMock(prompt_tokens=50, completion_tokens=10)
+
+    with patch("src.core.ai_client.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response) as mock_call:
+        await client.complete(
+            messages=[{"role": "user", "content": "test"}],
+            system="You are a testing agent.",
+            cache_system_prompt=False,
+        )
+        call_kwargs = mock_call.call_args[1]
+        system_msg = call_kwargs["messages"][0]
+        assert system_msg["content"] == "You are a testing agent."
+
+
+def test_cost_summary_includes_cache_tokens():
+    client = AIClient(model="claude-sonnet-4-5")
+    client.total_input_tokens = 1000
+    client.total_output_tokens = 200
+    client.total_cache_read_tokens = 800
+    client.total_cache_creation_tokens = 200
+    client._cumulative_cost = 0.01
+    summary = client.cost_summary
+    assert summary["cache_read_tokens"] == 800
+    assert summary["cache_creation_tokens"] == 200
