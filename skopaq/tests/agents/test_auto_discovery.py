@@ -385,6 +385,175 @@ class TestAutoDiscoveryAgent:
         assert isinstance(updated["discovery"]["pages"], list)
 
     @patch("src.core.config.get_settings")
+    async def test_auth_detected_hidden_elements(self, mock_settings):
+        """Signal 6: auth detected when most nav elements are hidden (client-side auth)."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
+
+        agent = AutoDiscoveryAgent()
+
+        # Simulate Supabase Auth pattern: elements exist but are hidden
+        hidden_elements = [
+            {"type": "link", "text": "Dashboard", "href": "/dashboard", "selector": None, "visible": False},
+            {"type": "link", "text": "Projects", "href": "/projects", "selector": None, "visible": False},
+            {"type": "link", "text": "Tests", "href": "/tests", "selector": None, "visible": False},
+            {"type": "link", "text": "Chat", "href": "/chat", "selector": None, "visible": False},
+            {"type": "button", "text": "New Project", "selector": None, "tag": "button", "visible": False},
+            {"type": "link", "text": "Settings", "href": "/settings", "selector": None, "visible": False},
+            {"type": "button", "text": "Logo", "selector": None, "tag": "button", "visible": True},
+        ]
+
+        async def mock_complete(**kwargs):
+            if kwargs.get("images"):
+                return json.dumps({
+                    "description": "Dashboard page", "page_type": "dashboard",
+                    "key_actions": [], "possible_flows": [],
+                    "element_purposes": {}, "test_priority": "medium",
+                })
+            content = (kwargs.get("messages", [{}])[-1]).get("content", "")
+            if "user flows" in content.lower():
+                return json.dumps({"flows": []})
+            return json.dumps({"tests": []})
+
+        agent.ai.complete = mock_complete
+
+        # Need 2+ pages with mostly hidden elements for Signal 6
+        # Page 1 (/) links to /dashboard, page 2 (/dashboard) has no new links
+        page1_elements = list(hidden_elements)
+        page2_elements = list(hidden_elements)
+
+        # Track current URL so the mock page.url updates after goto()
+        current_url = {"value": "https://app.example.com"}
+
+        mock_page = AsyncMock()
+
+        async def _mock_goto(url_arg, **kw):
+            current_url["value"] = url_arg
+
+        mock_page.goto = AsyncMock(side_effect=_mock_goto)
+        mock_page.wait_for_timeout = AsyncMock()
+        mock_page.title = AsyncMock(return_value="App - Dashboard")
+        mock_page.screenshot = AsyncMock(return_value=b"png")
+        # url property — changes after goto()
+        type(mock_page).url = property(lambda self: current_url["value"])
+
+        # evaluate is called twice per page (elements, links)
+        # Page 1: hidden_elements + links to /dashboard
+        # Page 2: hidden_elements + no new links
+        mock_page.evaluate = AsyncMock(side_effect=[
+            page1_elements, ["/dashboard"],  # page 1
+            page2_elements, [],               # page 2
+        ])
+
+        mock_context = AsyncMock()
+        mock_context.new_page = AsyncMock(return_value=mock_page)
+        mock_browser = AsyncMock()
+        mock_browser.new_context = AsyncMock(return_value=mock_context)
+        mock_browser.close = AsyncMock()
+        mock_pw = AsyncMock()
+        mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)
+        mock_async_pw = AsyncMock()
+        mock_async_pw.__aenter__ = AsyncMock(return_value=mock_pw)
+        mock_async_pw.__aexit__ = AsyncMock(return_value=False)
+
+        with patch(
+            "src.agents.auto_discovery.async_playwright",
+            return_value=mock_async_pw,
+        ):
+            result = await agent.discover(
+                "https://app.example.com", max_pages=5, max_depth=1
+            )
+
+        assert len(result.pages) >= 2, f"Expected 2+ pages, got {len(result.pages)}"
+        assert result.auth_detected is True, (
+            f"Expected auth_detected=True for hidden elements. "
+            f"Pages: {len(result.pages)}, "
+            f"Elements visible flags: {[{e.get('text'): e.get('visible') for e in p.elements} for p in result.pages]}"
+        )
+
+    @patch("src.core.config.get_settings")
+    async def test_execute_builds_exploration_graph(self, mock_settings):
+        """execute() should populate state['exploration_graph'] with nodes and edges."""
+        mock_settings.return_value.anthropic_api_key = "sk-ant-test"
+        mock_settings.return_value.model = "claude-sonnet-4-5"
+        mock_settings.return_value.fast_model = "claude-sonnet-4-5"
+        mock_settings.return_value.premium_model = "claude-sonnet-4-5"
+        mock_settings.return_value.budget_limit = 5.0
+
+        agent = AutoDiscoveryAgent()
+
+        # Build two discovered pages that link to each other
+        page_home = DiscoveredPage(
+            url="https://example.com/",
+            title="Home",
+            elements=[
+                {"type": "button", "text": "Sign Up", "selector": "#signup-btn"},
+                {"type": "link", "text": "About", "selector": "#about-link"},
+            ],
+            forms=[],
+            links=["https://example.com/about"],
+        )
+        page_about = DiscoveredPage(
+            url="https://example.com/about",
+            title="About Us",
+            elements=[
+                {"type": "link", "text": "Home", "selector": "#home-link"},
+            ],
+            forms=[],
+            links=["https://example.com/"],
+        )
+
+        fake_result = DiscoveryResult(
+            pages=[page_home, page_about],
+            flows=[],
+            test_suggestions=[],
+            app_url="https://example.com",
+            total_pages_crawled=2,
+        )
+
+        # Mock discover() to return our fake result
+        agent.discover = AsyncMock(return_value=fake_result)
+
+        state: dict[str, Any] = {
+            "app_url": "https://example.com",
+            "discovery": None,
+            "exploration_graph": None,
+        }
+        updated = await agent.execute(state)
+
+        # discovery should be set
+        assert updated["discovery"] is not None
+
+        # exploration_graph should be populated
+        graph_dict = updated["exploration_graph"]
+        assert graph_dict is not None
+        assert graph_dict["app_url"] == "https://example.com"
+
+        # Two pages => two nodes
+        assert len(graph_dict["nodes"]) == 2
+
+        # Verify node URLs
+        node_urls = {n["url"] for n in graph_dict["nodes"]}
+        assert "https://example.com/" in node_urls
+        assert "https://example.com/about" in node_urls
+
+        # Each page links to the other => at least 2 edges
+        assert len(graph_dict["edges"]) >= 2
+
+        # Verify edges are "navigate" actions
+        for edge in graph_dict["edges"]:
+            assert edge["action"]["type"] == "navigate"
+
+        # Verify the graph can be deserialized
+        from src.discovery.graph import ExplorationGraph
+        restored = ExplorationGraph.from_dict(graph_dict)
+        assert len(restored.nodes) == 2
+        assert len(restored.edges) >= 2
+
+    @patch("src.core.config.get_settings")
     async def test_execute_requires_app_url(self, mock_settings):
         """execute() sets an error when app_url is missing."""
         mock_settings.return_value.anthropic_api_key = "sk-ant-test"

@@ -6,6 +6,7 @@ to understand pages, identifies user flows, and generates test suggestions.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -16,6 +17,7 @@ import structlog
 from playwright.async_api import async_playwright
 
 from src.agents.base import BaseAgent
+from src.core.prompt_guard import sanitize
 from src.storage.models import DiscoveredPage, DiscoveryResult
 
 logger = structlog.get_logger()
@@ -28,13 +30,23 @@ _JS_EXTRACT_ELEMENTS = """
 () => {
     const elements = [];
 
+    function isVisible(el) {
+        if (!el) return false;
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        if (parseFloat(style.opacity) < 0.1) return false;
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    }
+
     // Buttons
     document.querySelectorAll('button, [role="button"], input[type="submit"]').forEach(el => {
         elements.push({
             type: 'button',
             text: el.textContent?.trim() || el.value || '',
             selector: el.id ? `#${el.id}` : null,
-            tag: el.tagName.toLowerCase()
+            tag: el.tagName.toLowerCase(),
+            visible: isVisible(el)
         });
     });
 
@@ -46,7 +58,8 @@ _JS_EXTRACT_ELEMENTS = """
                 type: 'link',
                 text: el.textContent?.trim() || '',
                 href: href,
-                selector: el.id ? `#${el.id}` : null
+                selector: el.id ? `#${el.id}` : null,
+                visible: isVisible(el)
             });
         }
     });
@@ -66,7 +79,8 @@ _JS_EXTRACT_ELEMENTS = """
             type: 'form',
             action: form.action,
             method: form.method,
-            inputs: inputs
+            inputs: inputs,
+            visible: isVisible(form)
         });
     });
 
@@ -79,7 +93,8 @@ _JS_EXTRACT_ELEMENTS = """
             inputType: el.type,
             placeholder: el.placeholder || '',
             name: el.name || el.id,
-            selector: el.id ? `#${el.id}` : `[name="${el.name}"]`
+            selector: el.id ? `#${el.id}` : `[name="${el.name}"]`,
+            visible: isVisible(el)
         });
     });
 
@@ -190,11 +205,90 @@ class AutoDiscoveryAgent(BaseAgent):
 
         result = await self.discover(app_url, max_pages=max_pages, use_crawlee=use_crawlee)
         state["discovery"] = result.to_dict()
+
+        # Build ExplorationGraph from discovery results
+        try:
+            from src.discovery.graph import ExplorationGraph
+            from src.discovery.models import PageNode, Element, Transition, Action
+            from src.discovery.dom_utils import compute_dom_hash
+
+            graph = ExplorationGraph(app_url=result.app_url)
+
+            # Add nodes from discovered pages
+            for page in result.pages:
+                elements = [
+                    Element(
+                        selector=el.get("selector", ""),
+                        element_type=el.get("type", "unknown"),
+                        label=el.get("text", el.get("label", "")),
+                    )
+                    for el in page.elements
+                ]
+                # Use a hash of the URL as a placeholder dom_hash (we don't
+                # have raw HTML at this point).
+                node = PageNode(
+                    url=page.url,
+                    title=page.title,
+                    dom_hash=compute_dom_hash(page.url),
+                    elements=elements,
+                )
+                graph.add_node(node)
+
+            # Add navigation edges from links
+            url_to_node: dict[str, PageNode] = {n.url: n for n in graph.nodes}
+            for page in result.pages:
+                src_node = url_to_node.get(page.url)
+                if not src_node:
+                    continue
+                for link in page.links:
+                    tgt_node = url_to_node.get(link)
+                    if tgt_node and tgt_node.id != src_node.id:
+                        graph.add_edge(Transition(
+                            source_node_id=src_node.id,
+                            target_node_id=tgt_node.id,
+                            action=Action(
+                                type="navigate",
+                                element_selector=f'a[href="{link}"]',
+                                element_label=tgt_node.title,
+                            ),
+                        ))
+
+            state["exploration_graph"] = graph.to_dict()
+        except Exception as exc:
+            self.logger.warning("exploration_graph_build_failed", error=str(exc))
+
         return state
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+
+    _AUTH_KEYWORDS = frozenset({
+        "login", "signin", "sign-in", "sign_in", "log-in", "log_in",
+        "auth", "authenticate", "sso", "oauth", "signup", "sign-up",
+    })
+
+    def _looks_like_login(self, url: str, title: str, elements: list[dict]) -> bool:
+        """Heuristic: does this page look like a login/auth gate?"""
+        url_lower = url.lower()
+        title_lower = title.lower()
+
+        # URL or title contains auth keywords
+        if any(kw in url_lower for kw in self._AUTH_KEYWORDS):
+            return True
+        if any(kw in title_lower for kw in self._AUTH_KEYWORDS):
+            return True
+
+        # Page has a password field
+        for el in elements:
+            if el.get("type") == "form":
+                for inp in el.get("inputs", []):
+                    if inp.get("type") == "password":
+                        return True
+            if el.get("type") == "input" and el.get("inputType") == "password":
+                return True
+
+        return False
 
     async def discover(
         self,
@@ -233,39 +327,130 @@ class AutoDiscoveryAgent(BaseAgent):
                 self.logger.info("crawlee_fallback", reason="crawlee unavailable or returned no pages")
             pages = await self._crawl_with_playwright(url, max_pages=max_pages, max_depth=max_depth)
 
-        # AI vision analysis for pages with screenshots
-        for page_info in pages:
+        # AI vision analysis — all pages in parallel (bounded by semaphore)
+        vision_sem = asyncio.Semaphore(6)
+
+        async def _analyse_one_page(page_info: DiscoveredPage) -> None:
             if not hasattr(page_info, "_screenshot_b64"):
-                continue
+                return
             screenshot_b64 = page_info._screenshot_b64  # type: ignore[attr-defined]
-            if screenshot_b64:
+            if not screenshot_b64:
+                return
+            async with vision_sem:
                 page_analysis = await self._analyse_page(
                     screenshot_b64,
                     page_info.title,
                     page_info.url,
                     page_info.elements,
                 )
-                # Enrich element purposes from AI analysis
-                enriched_elements = []
-                for el in page_info.elements:
-                    if el.get("type") in ("button", "link", "input"):
-                        enriched_elements.append({
-                            "type": el["type"],
-                            "text": el.get("text", el.get("placeholder", "")),
-                            "selector": el.get("selector", ""),
-                            "action": "click" if el["type"] in ("button", "link") else "fill",
-                            "purpose": page_analysis.get("element_purposes", {}).get(
-                                el.get("text", ""), ""
-                            ),
-                        })
-                if enriched_elements:
-                    page_info.elements = enriched_elements
+            enriched_elements = []
+            for el in page_info.elements:
+                if el.get("type") in ("button", "link", "input"):
+                    enriched_elements.append({
+                        "type": el["type"],
+                        "text": el.get("text", el.get("placeholder", "")),
+                        "selector": el.get("selector", ""),
+                        "action": "click" if el["type"] in ("button", "link") else "fill",
+                        "visible": el.get("visible", True),
+                        "purpose": page_analysis.get("element_purposes", {}).get(
+                            el.get("text", ""), ""
+                        ),
+                    })
+            if enriched_elements:
+                page_info.elements = enriched_elements
 
-        # Analyse flows
-        flows = await self._analyse_flows(pages)
+        await asyncio.gather(*[_analyse_one_page(p) for p in pages])
 
-        # Generate test suggestions
-        test_suggestions = await self._generate_test_suggestions(url, pages, flows)
+        # Flows + test suggestions are independent — run in parallel
+        flows_task = asyncio.create_task(self._analyse_flows(pages))
+        tests_task = asyncio.create_task(
+            self._generate_test_suggestions_simple(url, pages, [])
+        )
+        flows = await flows_task
+        test_suggestions = await tests_task
+
+        # --- Auth detection (multi-signal) ---
+        auth_detected = False
+        login_url = ""
+
+        # Signal 1: Traditional login form (password fields, auth keywords in URL)
+        for p in pages:
+            if self._looks_like_login(p.url, p.title, p.elements + p.forms):
+                auth_detected = True
+                login_url = p.url
+                self.logger.info("auth_detected", signal="login_form", login_url=p.url)
+                break
+
+        # Signal 2: AI vision classified a page as login/signup/auth
+        if not auth_detected:
+            for p in pages:
+                page_type = getattr(p, "_page_type", "other")
+                if page_type in ("login", "signup", "auth"):
+                    auth_detected = True
+                    login_url = p.url
+                    self.logger.info("auth_detected", signal="vision_classification", page_type=page_type, url=p.url)
+                    break
+
+        # Signal 3: Landing page redirected to a login path
+        if not auth_detected and pages:
+            landing = pages[0]
+            final_url = getattr(landing, "_final_url", None)
+            if not isinstance(final_url, str):
+                final_url = landing.url
+            final_path = urlparse(final_url).path.lower()
+            if any(kw in final_path for kw in self._AUTH_KEYWORDS):
+                auth_detected = True
+                login_url = final_url
+                self.logger.info("auth_detected", signal="redirect", original=url, final=final_url)
+
+        # Signal 4: Cross-domain redirect (OAuth/SSO - e.g., Supabase, Auth0)
+        if not auth_detected and pages:
+            landing = pages[0]
+            final_url = getattr(landing, "_final_url", None)
+            if not isinstance(final_url, str):
+                final_url = landing.url
+            original_domain = urlparse(url).netloc
+            final_domain = urlparse(final_url).netloc
+            if final_domain and final_domain != original_domain:
+                auth_detected = True
+                login_url = final_url
+                self.logger.info("auth_detected", signal="cross_domain_redirect", original=url, final=final_url)
+
+        # Signal 5: All pages share the same minimal structure (auth wall)
+        # If >=3 pages have <=2 interactive elements, likely behind auth
+        if not auth_detected and len(pages) >= 3:
+            sparse_pages = sum(1 for p in pages if len(p.elements) <= 2)
+            if sparse_pages >= len(pages) * 0.7:
+                auth_detected = True
+                login_url = url
+                self.logger.info(
+                    "auth_detected",
+                    signal="sparse_pages",
+                    sparse=sparse_pages,
+                    total=len(pages),
+                )
+
+        # Signal 6: Client-side auth — elements exist in DOM but most are hidden
+        # (SPAs with Supabase Auth, Firebase Auth, Auth0, etc. render the full
+        # layout but hide navigation/content behind a JS auth check)
+        if not auth_detected and len(pages) >= 2:
+            total_nav_elements = 0
+            hidden_nav_elements = 0
+            for p in pages:
+                for el in p.elements:
+                    if el.get("type") in ("link", "button"):
+                        total_nav_elements += 1
+                        if not el.get("visible", True):
+                            hidden_nav_elements += 1
+            if total_nav_elements >= 5 and hidden_nav_elements >= total_nav_elements * 0.6:
+                auth_detected = True
+                login_url = url
+                self.logger.info(
+                    "auth_detected",
+                    signal="hidden_elements",
+                    hidden=hidden_nav_elements,
+                    total=total_nav_elements,
+                )
 
         result = DiscoveryResult(
             pages=pages,
@@ -273,6 +458,8 @@ class AutoDiscoveryAgent(BaseAgent):
             test_suggestions=test_suggestions,
             app_url=url,
             total_pages_crawled=len(pages),
+            auth_detected=auth_detected,
+            login_url=login_url,
         )
 
         self.logger.info(
@@ -437,6 +624,7 @@ class AutoDiscoveryAgent(BaseAgent):
                         "text": el.get("text", el.get("placeholder", "")),
                         "selector": el.get("selector", ""),
                         "action": "click" if el["type"] in ("button", "link") else "fill",
+                        "visible": el.get("visible", True),
                         "purpose": page_analysis.get("element_purposes", {}).get(
                             el.get("text", ""), ""
                         ),
@@ -451,6 +639,9 @@ class AutoDiscoveryAgent(BaseAgent):
                 forms=forms,
                 links=raw_links,
             )
+            # Stash AI page_type + final URL for auth detection
+            discovered._page_type = page_analysis.get("page_type", "other")  # type: ignore[attr-defined]
+            discovered._final_url = page.url  # type: ignore[attr-defined]
             pages.append(discovered)
 
             # Recurse into discovered links (cap per page to avoid explosion)
@@ -484,7 +675,7 @@ class AutoDiscoveryAgent(BaseAgent):
         """Use Claude Vision to understand a single page."""
         prompt = (
             f"Analyze this web page screenshot.\n\n"
-            f"URL: {url}\nTitle: {title}\n"
+            f"URL: {sanitize(url)}\nTitle: {sanitize(title)}\n"
             f"Elements found: {len(elements)} (buttons, links, forms, inputs)\n\n"
             "Respond with JSON:\n"
             "{\n"
@@ -589,7 +780,7 @@ class AutoDiscoveryAgent(BaseAgent):
         ]
 
         task = (
-            f"Generate comprehensive E2E test specifications for {app_url}.\n"
+            f"Generate comprehensive E2E test specifications for {sanitize(app_url)}.\n"
             f"The app has {len(pages)} pages and {len(flows)} user flows.\n"
             "For each test provide: name, description, priority, steps "
             "(goto/click/fill/select/wait), and assertions "
