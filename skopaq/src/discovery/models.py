@@ -178,6 +178,7 @@ class Transition:
     reliability_score: float = 0.0  # 0.0–1.0
     execution_count: int = 0
     last_status: str = "untested"  # "untested", "passed", "failed", "flaky"
+    last_run_number: int = 0  # run number when this edge was last exercised
 
     # Timestamp
     discovered_at: str = field(default_factory=_now_iso)
@@ -194,6 +195,7 @@ class Transition:
             "reliability_score": self.reliability_score,
             "execution_count": self.execution_count,
             "last_status": self.last_status,
+            "last_run_number": self.last_run_number,
             "discovered_at": self.discovered_at,
         }
 
@@ -210,6 +212,7 @@ class Transition:
             reliability_score=d.get("reliability_score", 0.0),
             execution_count=d.get("execution_count", 0),
             last_status=d.get("last_status", "untested"),
+            last_run_number=d.get("last_run_number", 0),
             discovered_at=d.get("discovered_at", _now_iso()),
         )
 

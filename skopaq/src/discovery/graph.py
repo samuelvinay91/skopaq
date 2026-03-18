@@ -130,7 +130,24 @@ class ExplorationGraph:
     # ------------------------------------------------------------------
 
     def add_edge(self, edge: Transition) -> str:
-        """Add a transition edge.  Returns the edge id."""
+        """Add a transition edge.  Returns the edge id.
+
+        If an edge with the same source, target, and element_selector already
+        exists, the existing edge is updated (execution_count, reliability, etc.)
+        and no duplicate is created.
+        """
+        for existing in self._adjacency.get(edge.source_node_id, []):
+            if (
+                existing.target_node_id == edge.target_node_id
+                and existing.action.element_selector == edge.action.element_selector
+            ):
+                # Update mutable fields on the existing edge
+                existing.action = edge.action
+                existing.reliability_score = max(
+                    existing.reliability_score, edge.reliability_score
+                )
+                return existing.id
+
         self.edges.append(edge)
         self._adjacency[edge.source_node_id].append(edge)
         self._reverse_adjacency[edge.target_node_id].append(edge)

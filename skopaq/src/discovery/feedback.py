@@ -13,6 +13,8 @@ class FeedbackProcessor:
         graph: ExplorationGraph,
         test_results: list[dict],
         healed_specs: list[dict],
+        *,
+        run_number: int = 0,
     ) -> None:
         """Annotate graph edges with pass/fail and apply healed selectors."""
         selector_edges = {e.action.element_selector: e for e in graph.edges}
@@ -26,6 +28,8 @@ class FeedbackProcessor:
                 if edge:
                     edge.execution_count += 1
                     edge.last_status = status
+                    if run_number > 0:
+                        edge.last_run_number = run_number
 
         for healed in healed_specs:
             if not healed.get("success"):
@@ -34,11 +38,14 @@ class FeedbackProcessor:
             healed_steps = spec.get("steps", [])
             for step in healed_steps:
                 new_target = step.get("target", "")
-                # Update all edges that match the action type
-                for edge in graph.edges:
-                    if edge.action.element_selector != new_target:
+                old_target = step.get("original_target", "")
+                if old_target and new_target and old_target != new_target:
+                    edge = selector_edges.get(old_target)
+                    if edge:
                         edge.action.element_selector = new_target
-                        break
+                        # Update index to reflect the change
+                        selector_edges[new_target] = edge
+                        del selector_edges[old_target]
 
     def compute_reliability(self, graph: ExplorationGraph) -> None:
         """Compute reliability scores for all edges."""
@@ -63,8 +70,8 @@ class FeedbackProcessor:
     ) -> None:
         """Decay reliability of edges not visited in max_stale_runs."""
         for edge in graph.edges:
-            if edge.execution_count > 0 and current_run_number > 0:
-                staleness = current_run_number - edge.execution_count
+            if edge.last_run_number > 0 and current_run_number > 0:
+                staleness = current_run_number - edge.last_run_number
                 if staleness > max_stale_runs:
                     decay_factor = 0.9 ** (staleness - max_stale_runs)
                     edge.reliability_score *= decay_factor

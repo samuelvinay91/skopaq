@@ -154,3 +154,27 @@ class TestExplorationGraphAnalysis:
         g.add_node(PageNode(url="https://c.com", title="Med", priority=0.6, dom_hash="h3"))
         high = g.get_high_priority_nodes(min_priority=0.5)
         assert len(high) == 2
+
+    def test_add_edge_deduplicates(self):
+        """Adding the same edge (source+target+selector) twice updates instead of duplicating."""
+        g = ExplorationGraph(app_url="https://example.com")
+        n1 = PageNode(url="https://example.com", title="Home", id="n1", dom_hash="h1")
+        n2 = PageNode(url="https://example.com/about", title="About", id="n2", dom_hash="h2")
+        g.add_node(n1)
+        g.add_node(n2)
+        e1 = Transition(
+            source_node_id="n1", target_node_id="n2",
+            action=Action(type="click", element_selector="a.about", element_label="About"),
+            reliability_score=0.5,
+        )
+        e2 = Transition(
+            source_node_id="n1", target_node_id="n2",
+            action=Action(type="click", element_selector="a.about", element_label="About v2"),
+            reliability_score=0.8,
+        )
+        id1 = g.add_edge(e1)
+        id2 = g.add_edge(e2)
+        assert len(g.edges) == 1  # deduplicated
+        assert id1 == id2  # returns existing edge id
+        assert g.edges[0].action.element_label == "About v2"  # action updated
+        assert g.edges[0].reliability_score == 0.8  # max reliability kept
