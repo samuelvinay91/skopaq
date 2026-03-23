@@ -49,8 +49,8 @@ class TestStep:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TestStep:
         return cls(
-            action=data["action"],
-            target=data["target"],
+            action=data.get("action", ""),
+            target=data.get("target", ""),
             value=data.get("value"),
             timeout=data.get("timeout", 5000),
         )
@@ -74,7 +74,7 @@ class TestAssertion:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TestAssertion:
         return cls(
-            type=data["type"],
+            type=data.get("type", "element_visible"),
             target=data.get("target"),
             expected=data.get("expected"),
         )
@@ -179,6 +179,8 @@ class DiscoveryResult:
     test_suggestions: list[dict[str, Any]] = field(default_factory=list)
     app_url: str = ""
     total_pages_crawled: int = 0
+    auth_detected: bool = False
+    login_url: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -187,6 +189,8 @@ class DiscoveryResult:
             "test_suggestions": self.test_suggestions,
             "app_url": self.app_url,
             "total_pages_crawled": self.total_pages_crawled,
+            "auth_detected": self.auth_detected,
+            "login_url": self.login_url,
         }
 
 
@@ -235,6 +239,7 @@ class PipelineRun:
     test_specs: list[TestSpec] = field(default_factory=list)
     results: list[TestResult] = field(default_factory=list)
     healing_records: list[HealingRecord] = field(default_factory=list)
+    total_cost: float = 0.0
     started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     completed_at: datetime | None = None
 

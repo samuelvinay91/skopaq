@@ -613,7 +613,12 @@ async def deep_exploration_node(state: SupervisorState) -> SupervisorState:
 
 
 async def workflow_synthesis_node(state: SupervisorState) -> SupervisorState:
-    """Run WorkflowSynthesizer."""
+    """Run WorkflowSynthesizer.
+
+    If the synthesizer produces no test specs (e.g. single-page app with no
+    graph edges, or synthesizer errors out), fall back to the test specs that
+    AutoDiscovery generated during the discovery phase.
+    """
     async def _run(s):
         from src.agents.workflow_synthesizer import WorkflowSynthesizer
         agent = WorkflowSynthesizer()
@@ -622,7 +627,22 @@ async def workflow_synthesis_node(state: SupervisorState) -> SupervisorState:
         _track_agent("WorkflowSynthesizer", agent, s,
                       detail=f"Synthesized {specs_count} test specs from graph")
         return s
-    return await _safe_node("workflow_synthesis", _run(state), state)
+
+    result = await _safe_node("workflow_synthesis", _run(state), state)
+
+    # Fallback AFTER _safe_node — runs even if synthesizer errored out
+    specs_count = len(result.get("test_specs") or [])
+    if specs_count == 0:
+        discovery = result.get("discovery") or {}
+        # AutoDiscovery stores generated tests under "test_suggestions"
+        discovery_tests = discovery.get("test_suggestions") or []
+        if discovery_tests:
+            result["test_specs"] = discovery_tests
+            specs_count = len(discovery_tests)
+            logger.info("workflow_synthesis_fallback",
+                        source="discovery.test_suggestions", specs=specs_count)
+
+    return result
 
 
 async def feedback_node(state: SupervisorState) -> SupervisorState:
