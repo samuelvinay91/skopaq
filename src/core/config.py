@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     model: str = Field("claude-sonnet-4-5", alias="SKOPAQ_MODEL")
     fast_model: str = Field("", alias="SKOPAQ_FAST_MODEL")
     premium_model: str = Field("", alias="SKOPAQ_PREMIUM_MODEL")
+    api_base: str = Field("", alias="SKOPAQ_API_BASE")
     max_tokens: int = Field(4096, alias="SKOPAQ_MAX_TOKENS")
     budget_limit: float = Field(5.0, alias="SKOPAQ_BUDGET_LIMIT")
 

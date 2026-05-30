@@ -90,6 +90,7 @@ Set in `.env` (see `.env.example`):
 | `SKOPAQ_MODEL` | No | `claude-sonnet-4-5` | Default model (any LiteLLM model ID) |
 | `SKOPAQ_FAST_MODEL` | No | = `SKOPAQ_MODEL` | Fast/cheap tier (discovery, classification) |
 | `SKOPAQ_PREMIUM_MODEL` | No | = `SKOPAQ_MODEL` | Premium tier (complex healing, analysis) |
+| `SKOPAQ_API_BASE` | No | — | Optional OpenAI-compatible base URL passed through to LiteLLM |
 | `SKOPAQ_BUDGET_LIMIT` | No | `5.00` | Max spend per run (USD) |
 | `SKOPAQ_MCP_API_KEY` | No | — | Bearer token for MCP auth (disabled if unset) |
 | `DATABASE_URL` | No | postgres://skopaq:skopaq@postgres:5432/skopaq | PostgreSQL connection |
@@ -113,6 +114,21 @@ SKOPAQ_FAST_MODEL=ollama/llama3.3
 SKOPAQ_MODEL=claude-sonnet-4-5
 SKOPAQ_PREMIUM_MODEL=claude-sonnet-4-5
 ```
+
+Governed OpenAI-compatible routing through Tuning Engines:
+
+```bash
+OPENAI_API_KEY=sk-te-...
+SKOPAQ_API_BASE=https://api.tuningengines.com/v1
+SKOPAQ_MODEL=openai/gpt-5.4-mini
+SKOPAQ_FAST_MODEL=openai/gpt-5.4-mini
+SKOPAQ_PREMIUM_MODEL=openai/gpt-5.4
+```
+
+Skopaq still owns the LangGraph testing workflow, MCP tools, Playwright
+execution, healing loop, and memory services. Tuning Engines adds centralized
+model access, tenant policy, traces, approvals, and usage reporting at the model
+endpoint.
 
 Local models via Ollama work for discovery and classification. Cloud models recommended for healing and code generation.
 
