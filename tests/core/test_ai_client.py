@@ -5,10 +5,16 @@ from src.core.ai_client import AIClient, BudgetExceededError
 
 
 def test_ai_client_init():
-    client = AIClient(model="claude-sonnet-4-5", fast_model="claude-haiku-4-5", premium_model="claude-opus-4-5")
+    client = AIClient(
+        model="claude-sonnet-4-5",
+        fast_model="claude-haiku-4-5",
+        premium_model="claude-opus-4-5",
+        api_base="https://api.tuningengines.com/v1",
+    )
     assert client.model == "claude-sonnet-4-5"
     assert client.fast_model == "claude-haiku-4-5"
     assert client.premium_model == "claude-opus-4-5"
+    assert client.api_base == "https://api.tuningengines.com/v1"
 
 
 def test_ai_client_tier_to_model():
@@ -49,6 +55,21 @@ async def test_ai_client_tier_routing():
         await client.complete(messages=[{"role": "user", "content": "test"}], tier="fast")
         call_kwargs = mock_call.call_args[1]
         assert call_kwargs["model"] == "haiku"
+
+
+@pytest.mark.asyncio
+async def test_ai_client_passes_api_base():
+    """Configured OpenAI-compatible endpoint is passed through to LiteLLM."""
+    client = AIClient(model="openai/gpt-5.4-mini", api_base="https://api.tuningengines.com/v1")
+
+    mock_response = MagicMock()
+    mock_response.choices = [MagicMock(message=MagicMock(content="ok"))]
+    mock_response.usage = MagicMock(prompt_tokens=10, completion_tokens=5)
+
+    with patch("src.core.ai_client.litellm.acompletion", new_callable=AsyncMock, return_value=mock_response) as mock_call:
+        await client.complete(messages=[{"role": "user", "content": "test"}])
+        call_kwargs = mock_call.call_args[1]
+        assert call_kwargs["api_base"] == "https://api.tuningengines.com/v1"
 
 
 @pytest.mark.asyncio

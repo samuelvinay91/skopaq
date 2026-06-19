@@ -19,11 +19,13 @@ class AIClient:
         model: str = "claude-sonnet-4-5",
         fast_model: str | None = None,
         premium_model: str | None = None,
+        api_base: str | None = None,
         budget_limit: float | None = None,
     ):
         self.model = model
         self.fast_model = fast_model or model
         self.premium_model = premium_model or model
+        self.api_base = api_base or ""
         self.budget_limit = budget_limit
         self.total_input_tokens = 0
         self.total_output_tokens = 0
@@ -74,6 +76,8 @@ class AIClient:
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
+        if self.api_base:
+            kwargs["api_base"] = self.api_base
 
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}

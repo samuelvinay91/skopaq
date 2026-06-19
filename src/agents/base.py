@@ -22,6 +22,7 @@ class BaseAgent(ABC):
             model=model or settings.model,
             fast_model=settings.fast_model,
             premium_model=settings.premium_model,
+            api_base=settings.api_base,
             budget_limit=settings.budget_limit,
         )
         self.logger = logger.bind(agent=self.__class__.__name__)

@@ -66,6 +66,11 @@ SKOPAQ_MODEL=claude-sonnet-4-5         # standard tasks
 SKOPAQ_FAST_MODEL=claude-haiku-4-5     # cheap tasks (UI/API test steps)
 SKOPAQ_PREMIUM_MODEL=claude-sonnet-4-5 # complex tasks (discovery, healing)
 
+# Optional governed OpenAI-compatible endpoint
+# OPENAI_API_KEY=sk-te-...
+# SKOPAQ_API_BASE=https://api.tuningengines.com/v1
+# SKOPAQ_MODEL=openai/gpt-5.4-mini
+
 # Local models via Ollama
 # SKOPAQ_FAST_MODEL=ollama/llama3.3
 # SKOPAQ_PREMIUM_MODEL=ollama/qwen2.5-vl  # vision support
